@@ -23,7 +23,6 @@ import {
   simulationFrame,
   squareCrop,
   applyFilmStill,
-  drawCatOverlay,
 } from '../../lib/tools/photoautomat';
 import { flashTimesMs } from '../../lib/tools/photoautomatData';
 import { paintCabinInterior } from '../../lib/tools/photoautomatPaint';
@@ -96,6 +95,7 @@ export default function PhotoautomatTool() {
   const [graded, setGraded] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
   const [catMode, setCatMode] = useState(false);
+  const [catWatch, setCatWatch] = useState(false);
   const catModeRef = useRef(false);
   const allowRef = useRef<HTMLButtonElement>(null);
   const [cabinWall, setCabinWall] = useState('/tools/photoautomat/interior.jpg');
@@ -171,7 +171,6 @@ export default function PhotoautomatTool() {
             const image = ctx.getImageData(0, 0, side, side);
             applyFilmStill(image.data, side, side);
             ctx.putImageData(image, 0, 0);
-            if (catModeRef.current) drawCatOverlay(ctx, side, side);
             if (!gradedOnce.current) {
               gradedOnce.current = true;
               setGraded(true);
@@ -236,7 +235,7 @@ export default function PhotoautomatTool() {
           if (!liveRef.current) return;
           setPhase('count');
           setCount(beat);
-          if (mode === 'simulate') showFrame(simulationFrame(n, (beat - 2) * 0.35, 640, { cat: catModeRef.current }));
+          if (mode === 'simulate') showFrame(simulationFrame(n, (beat - 2) * 0.35, 640));
         }
         await until(flashes[n]);
         if (!liveRef.current) return;
@@ -245,8 +244,8 @@ export default function PhotoautomatTool() {
         await new Promise((r) => window.setTimeout(r, FLASH_MS));
         const frame =
           mode === 'simulate'
-            ? simulationFrame(n, 0, 720, { cat: catModeRef.current })
-            : captureFrame(video!, { cat: catModeRef.current });
+            ? simulationFrame(n, 0, 720)
+            : captureFrame(video!);
         framesRef.current.push(frame);
         if (mode === 'simulate') showFrame(frame);
         setShots(n + 1);
@@ -288,9 +287,48 @@ export default function PhotoautomatTool() {
     await runSequence('simulate');
   }, [runSequence]);
 
-  // Cat mode: no manual press — once enabled and the booth is ready, fire the 4-shot burst.
+  // Cat mode: the cat is the photographer — watch for one and fire the 4-shot burst.
   useEffect(() => {
-    if (phase === 'ready' && catMode) void startBooth();
+    if (!catMode || phase !== 'ready') return;
+    let cancelled = false;
+    let interval: number | undefined;
+    let hits = 0;
+    const video = videoRef.current;
+    if (!video) return;
+    void (async () => {
+      try {
+        const [cocoSsd] = await Promise.all([
+          import('@tensorflow-models/coco-ssd'),
+          import('@tensorflow/tfjs'), // peer backend — loaded for side effects
+        ]);
+        if (cancelled) return;
+        const model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+        if (cancelled) return;
+        setCatWatch(true);
+        interval = window.setInterval(() => {
+          void model.detect(video).then((preds) => {
+            if (cancelled) return;
+            if (preds.some((p) => p.class === 'cat' && p.score > 0.5)) {
+              hits += 1;
+              if (hits >= 2) {
+                window.clearInterval(interval);
+                void startBooth();
+              }
+            } else {
+              hits = 0;
+            }
+          });
+        }, 400);
+      } catch {
+        // model failed to load (offline etc.) — fall back to one auto-burst so the mode still works
+        if (!cancelled) window.setTimeout(() => void startBooth(), 1500);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (interval) window.clearInterval(interval);
+      setCatWatch(false);
+    };
   }, [phase, catMode, startBooth]);
 
   function pointerPos(clientX: number) {
@@ -453,6 +491,7 @@ export default function PhotoautomatTool() {
           >
             {tx.catMode}
           </button>
+          {catWatch ? <div className="foto-cat-watch is-live" role="status">{tx.waitCat}</div> : null}
           {phase === 'idle' || phase === 'blocked' ? (
             <div className="foto-sit" data-testid="foto-sit" role="dialog" aria-modal="true" aria-label={tx.allow}>
               <button
