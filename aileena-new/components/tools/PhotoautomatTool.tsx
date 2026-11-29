@@ -288,6 +288,11 @@ export default function PhotoautomatTool() {
     await runSequence('simulate');
   }, [runSequence]);
 
+  // Cat mode: no manual press — once enabled and the booth is ready, fire the 4-shot burst.
+  useEffect(() => {
+    if (phase === 'ready' && catMode) void startBooth();
+  }, [phase, catMode, startBooth]);
+
   function pointerPos(clientX: number) {
     const slot = slotRef.current;
     if (!slot) return 0;
