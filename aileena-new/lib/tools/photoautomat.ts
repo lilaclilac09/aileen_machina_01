@@ -231,7 +231,48 @@ export function paintSimulationPixels(
   }
 }
 
-export function captureFrame(video: HTMLVideoElement): HTMLCanvasElement {
+/** Draws cat ears + whiskers onto a square-ish frame. Used for the live preview and baked into captures. */
+export function drawCatOverlay(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  const earH = height * 0.28;
+  const drawEar = (apexX: number, outerX: number, innerX: number) => {
+    ctx.beginPath();
+    ctx.moveTo(apexX, height * 0.02);
+    ctx.lineTo(outerX, earH);
+    ctx.lineTo(innerX, earH);
+    ctx.closePath();
+    ctx.fillStyle = '#3a3230';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(apexX, height * 0.085);
+    ctx.lineTo(outerX + (innerX - outerX) * 0.28, earH * 0.82);
+    ctx.lineTo(innerX - (innerX - outerX) * 0.28, earH * 0.82);
+    ctx.closePath();
+    ctx.fillStyle = '#e8a0a8';
+    ctx.fill();
+  };
+  drawEar(width * 0.22, width * 0.03, width * 0.4);
+  drawEar(width * 0.78, width * 0.97, width * 0.6);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.lineWidth = Math.max(1.5, width * 0.008);
+  ctx.lineCap = 'round';
+  const whiskerY = height * 0.62;
+  const whiskerLen = width * 0.3;
+  for (const dir of [1, -1] as const) {
+    const originX = dir === 1 ? width * 0.16 : width * 0.84;
+    for (const [dy, tilt] of [
+      [-0.045, -0.05],
+      [0, 0],
+      [0.05, 0.06],
+    ] as const) {
+      ctx.beginPath();
+      ctx.moveTo(originX, whiskerY + height * dy);
+      ctx.lineTo(originX + dir * whiskerLen, whiskerY + height * (dy + tilt));
+      ctx.stroke();
+    }
+  }
+}
+
+export function captureFrame(video: HTMLVideoElement, opts: { cat?: boolean } = {}): HTMLCanvasElement {
   const vw = Math.max(1, video.videoWidth || 720);
   const vh = Math.max(1, video.videoHeight || 720);
   const crop = squareCrop(vw, vh);
@@ -251,11 +292,12 @@ export function captureFrame(video: HTMLVideoElement): HTMLCanvasElement {
   const image = ctx.getImageData(0, 0, cw, ch);
   applyFilmStill(image.data, cw, ch);
   ctx.putImageData(image, 0, 0);
+  if (opts.cat) drawCatOverlay(ctx, cw, ch);
   return canvas;
 }
 
 /** Graded square still for one simulate shot. `sway` is the countdown lean, -1..1. */
-export function simulationFrame(shot: number, sway = 0, size = 720): HTMLCanvasElement {
+export function simulationFrame(shot: number, sway = 0, size = 720, opts: { cat?: boolean } = {}): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   const width = size;
   const height = Math.max(1, Math.round(size * FRAME_RATIO));
@@ -267,6 +309,7 @@ export function simulationFrame(shot: number, sway = 0, size = 720): HTMLCanvasE
   paintSimulationPixels(image.data, width, height, shot, sway);
   applyFilmStill(image.data, width, height);
   ctx.putImageData(image, 0, 0);
+  if (opts.cat) drawCatOverlay(ctx, width, height);
   return canvas;
 }
 

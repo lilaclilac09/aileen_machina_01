@@ -23,6 +23,7 @@ import {
   simulationFrame,
   squareCrop,
   applyFilmStill,
+  drawCatOverlay,
 } from '../../lib/tools/photoautomat';
 import { flashTimesMs } from '../../lib/tools/photoautomatData';
 import { paintCabinInterior } from '../../lib/tools/photoautomatPaint';
@@ -94,6 +95,9 @@ export default function PhotoautomatTool() {
   const [live, setLive] = useState(false);
   const [graded, setGraded] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
+  const [catMode, setCatMode] = useState(false);
+  const catModeRef = useRef(false);
+  const allowRef = useRef<HTMLButtonElement>(null);
   const [cabinWall, setCabinWall] = useState('/tools/photoautomat/interior.jpg');
 
   const stopStream = useCallback(() => {
@@ -124,6 +128,14 @@ export default function PhotoautomatTool() {
       stopStream();
     };
   }, [stopStream]);
+
+  useEffect(() => {
+    catModeRef.current = catMode;
+  }, [catMode]);
+
+  useEffect(() => {
+    if (phase === 'idle' || phase === 'blocked') allowRef.current?.focus();
+  }, [phase]);
 
   useEffect(() => {
     try {
@@ -159,6 +171,7 @@ export default function PhotoautomatTool() {
             const image = ctx.getImageData(0, 0, side, side);
             applyFilmStill(image.data, side, side);
             ctx.putImageData(image, 0, 0);
+            if (catModeRef.current) drawCatOverlay(ctx, side, side);
             if (!gradedOnce.current) {
               gradedOnce.current = true;
               setGraded(true);
@@ -223,14 +236,17 @@ export default function PhotoautomatTool() {
           if (!liveRef.current) return;
           setPhase('count');
           setCount(beat);
-          if (mode === 'simulate') showFrame(simulationFrame(n, (beat - 2) * 0.35, 640));
+          if (mode === 'simulate') showFrame(simulationFrame(n, (beat - 2) * 0.35, 640, { cat: catModeRef.current }));
         }
         await until(flashes[n]);
         if (!liveRef.current) return;
         setCount(null);
         setPhase('flash');
         await new Promise((r) => window.setTimeout(r, FLASH_MS));
-        const frame = mode === 'simulate' ? simulationFrame(n, 0, 720) : captureFrame(video!);
+        const frame =
+          mode === 'simulate'
+            ? simulationFrame(n, 0, 720, { cat: catModeRef.current })
+            : captureFrame(video!, { cat: catModeRef.current });
         framesRef.current.push(frame);
         if (mode === 'simulate') showFrame(frame);
         setShots(n + 1);
@@ -423,9 +439,19 @@ export default function PhotoautomatTool() {
             />
             {count != null ? <div className="foto-count">{count}</div> : null}
           </div>
+          <button
+            type="button"
+            className={`foto-cat${catMode ? ' is-on' : ''}`}
+            data-testid="foto-cat-toggle"
+            aria-pressed={catMode}
+            onClick={() => setCatMode((now) => !now)}
+          >
+            {tx.catMode}
+          </button>
           {phase === 'idle' || phase === 'blocked' ? (
-            <div className="foto-sit" data-testid="foto-sit">
+            <div className="foto-sit" data-testid="foto-sit" role="dialog" aria-modal="true" aria-label={tx.allow}>
               <button
+                ref={allowRef}
                 type="button"
                 className={`foto-allow${phase === 'blocked' ? ' is-blocked' : ''}`}
                 data-testid="foto-allow"
