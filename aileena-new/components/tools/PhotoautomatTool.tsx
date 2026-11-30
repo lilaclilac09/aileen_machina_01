@@ -94,6 +94,10 @@ export default function PhotoautomatTool() {
   const [live, setLive] = useState(false);
   const [graded, setGraded] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
+  const [catMode, setCatMode] = useState(false);
+  const [catWatch, setCatWatch] = useState(false);
+  const catModeRef = useRef(false);
+  const allowRef = useRef<HTMLButtonElement>(null);
   const [cabinWall, setCabinWall] = useState('/tools/photoautomat/interior.jpg');
 
   const stopStream = useCallback(() => {
@@ -124,6 +128,14 @@ export default function PhotoautomatTool() {
       stopStream();
     };
   }, [stopStream]);
+
+  useEffect(() => {
+    catModeRef.current = catMode;
+  }, [catMode]);
+
+  useEffect(() => {
+    if (phase === 'idle' || phase === 'blocked') allowRef.current?.focus();
+  }, [phase]);
 
   useEffect(() => {
     try {
@@ -230,7 +242,10 @@ export default function PhotoautomatTool() {
         setCount(null);
         setPhase('flash');
         await new Promise((r) => window.setTimeout(r, FLASH_MS));
-        const frame = mode === 'simulate' ? simulationFrame(n, 0, 720) : captureFrame(video!);
+        const frame =
+          mode === 'simulate'
+            ? simulationFrame(n, 0, 720)
+            : captureFrame(video!);
         framesRef.current.push(frame);
         if (mode === 'simulate') showFrame(frame);
         setShots(n + 1);
@@ -271,6 +286,50 @@ export default function PhotoautomatTool() {
     setPhase('armed');
     await runSequence('simulate');
   }, [runSequence]);
+
+  // Cat mode: the cat is the photographer — watch for one and fire the 4-shot burst.
+  useEffect(() => {
+    if (!catMode || phase !== 'ready') return;
+    let cancelled = false;
+    let interval: number | undefined;
+    let hits = 0;
+    const video = videoRef.current;
+    if (!video) return;
+    void (async () => {
+      try {
+        const [cocoSsd] = await Promise.all([
+          import('@tensorflow-models/coco-ssd'),
+          import('@tensorflow/tfjs'), // peer backend — loaded for side effects
+        ]);
+        if (cancelled) return;
+        const model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+        if (cancelled) return;
+        setCatWatch(true);
+        interval = window.setInterval(() => {
+          void model.detect(video).then((preds) => {
+            if (cancelled) return;
+            if (preds.some((p) => p.class === 'cat' && p.score > 0.5)) {
+              hits += 1;
+              if (hits >= 2) {
+                window.clearInterval(interval);
+                void startBooth();
+              }
+            } else {
+              hits = 0;
+            }
+          });
+        }, 400);
+      } catch {
+        // model failed to load (offline etc.) — fall back to one auto-burst so the mode still works
+        if (!cancelled) window.setTimeout(() => void startBooth(), 1500);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (interval) window.clearInterval(interval);
+      setCatWatch(false);
+    };
+  }, [phase, catMode, startBooth]);
 
   function pointerPos(clientX: number) {
     const slot = slotRef.current;
@@ -423,9 +482,20 @@ export default function PhotoautomatTool() {
             />
             {count != null ? <div className="foto-count">{count}</div> : null}
           </div>
+          <button
+            type="button"
+            className={`foto-cat${catMode ? ' is-on' : ''}`}
+            data-testid="foto-cat-toggle"
+            aria-pressed={catMode}
+            onClick={() => setCatMode((now) => !now)}
+          >
+            {tx.catMode}
+          </button>
+          {catWatch ? <div className="foto-cat-watch is-live" role="status">{tx.waitCat}</div> : null}
           {phase === 'idle' || phase === 'blocked' ? (
-            <div className="foto-sit" data-testid="foto-sit">
+            <div className="foto-sit" data-testid="foto-sit" role="dialog" aria-modal="true" aria-label={tx.allow}>
               <button
+                ref={allowRef}
                 type="button"
                 className={`foto-allow${phase === 'blocked' ? ' is-blocked' : ''}`}
                 data-testid="foto-allow"

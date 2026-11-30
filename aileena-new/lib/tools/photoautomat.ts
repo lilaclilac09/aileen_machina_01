@@ -231,6 +231,7 @@ export function paintSimulationPixels(
   }
 }
 
+/** Draws cat ears + whiskers onto a square-ish frame. Used for the live preview and baked into captures. */
 export function captureFrame(video: HTMLVideoElement): HTMLCanvasElement {
   const vw = Math.max(1, video.videoWidth || 720);
   const vh = Math.max(1, video.videoHeight || 720);
