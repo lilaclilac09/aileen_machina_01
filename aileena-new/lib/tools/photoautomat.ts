@@ -139,11 +139,35 @@ export function applyFilmStill(data: Uint8ClampedArray, width: number, height: n
       h = Math.imul(h, 1274126177);
       const grain = ((h >>> 0) % 31) - 15;
       const fall = 1 - Math.max(0, Math.hypot(x - cx, y - cy) / maxd - 0.5) * 0.55;
-      const v = clampByte(Math.round((analogLuma(data[i], data[i + 1], data[i + 2]) + grain) * fall));
+      let v = clampByte(Math.round((analogLuma(data[i], data[i + 1], data[i + 2]) + grain) * fall));
+      // stronger film toe/shoulder: crushed blacks, lifted highlight curve (S-curve)
+      v = clampByte(Math.round(128 + (v - 128) * 1.32));
+      v = clampByte(Math.round(255 * Math.pow(v / 255, 1.12)));
       data[i] = v;
       data[i + 1] = v;
       data[i + 2] = v;
     }
+  }
+}
+
+/** Soft-focus bloom: bright halo + gentle blur recombined (vintage lens look). */
+export function applySoftFocus(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  if (typeof document === 'undefined') return;
+  try {
+    const tmp = document.createElement('canvas');
+    tmp.width = width;
+    tmp.height = height;
+    const tctx = tmp.getContext('2d');
+    if (!tctx) return;
+    tctx.filter = 'blur(6px) brightness(1.15)';
+    tctx.drawImage(ctx.canvas, 0, 0, width, height);
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.35;
+    ctx.drawImage(tmp, 0, 0, width, height);
+    ctx.restore();
+  } catch {
+    /* older browsers without ctx.filter: skip bloom, keep the grade */
   }
 }
 
@@ -232,7 +256,7 @@ export function paintSimulationPixels(
 }
 
 /** Draws cat ears + whiskers onto a square-ish frame. Used for the live preview and baked into captures. */
-export function captureFrame(video: HTMLVideoElement): HTMLCanvasElement {
+export function captureFrame(video: HTMLVideoElement, opts: { soft?: boolean } = {}): HTMLCanvasElement {
   const vw = Math.max(1, video.videoWidth || 720);
   const vh = Math.max(1, video.videoHeight || 720);
   const crop = squareCrop(vw, vh);
@@ -252,11 +276,12 @@ export function captureFrame(video: HTMLVideoElement): HTMLCanvasElement {
   const image = ctx.getImageData(0, 0, cw, ch);
   applyFilmStill(image.data, cw, ch);
   ctx.putImageData(image, 0, 0);
+  if (opts.soft) applySoftFocus(ctx, cw, ch);
   return canvas;
 }
 
 /** Graded square still for one simulate shot. `sway` is the countdown lean, -1..1. */
-export function simulationFrame(shot: number, sway = 0, size = 720): HTMLCanvasElement {
+export function simulationFrame(shot: number, sway = 0, size = 720, opts: { soft?: boolean } = {}): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   const width = size;
   const height = Math.max(1, Math.round(size * FRAME_RATIO));
@@ -268,6 +293,7 @@ export function simulationFrame(shot: number, sway = 0, size = 720): HTMLCanvasE
   paintSimulationPixels(image.data, width, height, shot, sway);
   applyFilmStill(image.data, width, height);
   ctx.putImageData(image, 0, 0);
+  if (opts.soft) applySoftFocus(ctx, width, height);
   return canvas;
 }
 
