@@ -15,6 +15,7 @@ import {
   SWIPE_COMMIT,
   attachCameraStream,
   captureFrame,
+  applySoftFocus,
   composeSheet,
   downloadCanvas,
   listCameras,
@@ -96,6 +97,8 @@ export default function PhotoautomatTool() {
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
   const [catMode, setCatMode] = useState(false);
   const [catWatch, setCatWatch] = useState(false);
+  const [softFocus, setSoftFocus] = useState(true); // soft focus on by default
+  const softFocusRef = useRef(true);
   const catModeRef = useRef(false);
   const allowRef = useRef<HTMLButtonElement>(null);
   const [cabinWall, setCabinWall] = useState('/tools/photoautomat/interior.jpg');
@@ -132,6 +135,10 @@ export default function PhotoautomatTool() {
   useEffect(() => {
     catModeRef.current = catMode;
   }, [catMode]);
+
+  useEffect(() => {
+    softFocusRef.current = softFocus;
+  }, [softFocus]);
 
   useEffect(() => {
     if (phase === 'idle' || phase === 'blocked') allowRef.current?.focus();
@@ -171,6 +178,7 @@ export default function PhotoautomatTool() {
             const image = ctx.getImageData(0, 0, side, side);
             applyFilmStill(image.data, side, side);
             ctx.putImageData(image, 0, 0);
+            if (softFocusRef.current) applySoftFocus(ctx, side, side);
             if (!gradedOnce.current) {
               gradedOnce.current = true;
               setGraded(true);
@@ -235,7 +243,7 @@ export default function PhotoautomatTool() {
           if (!liveRef.current) return;
           setPhase('count');
           setCount(beat);
-          if (mode === 'simulate') showFrame(simulationFrame(n, (beat - 2) * 0.35, 640));
+          if (mode === 'simulate') showFrame(simulationFrame(n, (beat - 2) * 0.35, 640, { soft: softFocusRef.current }));
         }
         await until(flashes[n]);
         if (!liveRef.current) return;
@@ -244,8 +252,8 @@ export default function PhotoautomatTool() {
         await new Promise((r) => window.setTimeout(r, FLASH_MS));
         const frame =
           mode === 'simulate'
-            ? simulationFrame(n, 0, 720)
-            : captureFrame(video!);
+            ? simulationFrame(n, 0, 720, { soft: softFocusRef.current })
+            : captureFrame(video!, { soft: softFocusRef.current });
         framesRef.current.push(frame);
         if (mode === 'simulate') showFrame(frame);
         setShots(n + 1);
@@ -490,6 +498,15 @@ export default function PhotoautomatTool() {
             onClick={() => setCatMode((now) => !now)}
           >
             {tx.catMode}
+          </button>
+          <button
+            type="button"
+            className={`foto-soft${softFocus ? ' is-on' : ''}`}
+            data-testid="foto-soft-toggle"
+            aria-pressed={softFocus}
+            onClick={() => setSoftFocus((now) => !now)}
+          >
+            {tx.softFocus}
           </button>
           {catWatch ? <div className="foto-cat-watch is-live" role="status">{tx.waitCat}</div> : null}
           {phase === 'idle' || phase === 'blocked' ? (
