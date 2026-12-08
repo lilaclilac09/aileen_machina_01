@@ -123,6 +123,178 @@ function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
+export type PhotoFilterId = 'bw' | 'warm' | 'soft' | 'highkey' | 'infrared';
+export const PHOTO_FILTERS: readonly PhotoFilterId[] = ['bw', 'warm', 'soft', 'highkey', 'infrared'] as const;
+
+export type DeviceKind = 'macbook' | 'phone';
+
+export function detectDeviceKind(): DeviceKind {
+  if (typeof navigator === 'undefined') return 'macbook';
+  const ua = navigator.userAgent || '';
+  if (/iPhone|Android.*Mobile|Windows Phone/i.test(ua)) return 'phone';
+  if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth <= 640) {
+    return 'phone';
+  }
+  return 'macbook';
+}
+
+export type AngleStatus = 'good' | 'tilt_down' | 'tilt_up' | 'too_dark' | 'backlit';
+
+export type FrameAnalysis = {
+  meanLuma: number;
+  contrast: number;
+  warmth: number;
+  subjectY: number;
+  angleStatus: AngleStatus;
+  angleScore: number;
+  recommendedFilter: PhotoFilterId;
+  filterReason: 'ir' | 'dim' | 'cool' | 'warm' | 'crisp';
+};
+
+/**
+ * Analyzes raw pre-filter camera pixels + optional phone pitch (beta degrees)
+ * to guide best angle (MacBook ~100-115 deg lid vs Phone ~78-92 deg) and recommend the best filter.
+ */
+export function analyzeFrameForBooth(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  device: DeviceKind,
+  deviceBetaDeg: number | null,
+  catMode: boolean,
+): FrameAnalysis {
+  const step = Math.max(2, Math.floor(Math.min(width, height) / 48));
+  let sumY = 0;
+  let sumSqY = 0;
+  let sumR = 0;
+  let sumB = 0;
+  let count = 0;
+  let brightCount = 0;
+  let centerYWeight = 0;
+  let centerWeight = 0;
+
+  const xMin = Math.floor(width * 0.22);
+  const xMax = Math.floor(width * 0.78);
+
+  for (let y = step; y < height - step; y += step) {
+    const ny = y / height;
+    for (let x = step; x < width - step; x += step) {
+      const i = (y * width + x) * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      sumY += luma;
+      sumSqY += luma * luma;
+      sumR += r;
+      sumB += b;
+      count += 1;
+      if (luma > 230) brightCount += 1;
+
+      if (x >= xMin && x <= xMax) {
+        const rightI = (y * width + (x + step)) * 4;
+        const downI = ((y + step) * width + x) * 4;
+        const lumaR = 0.299 * data[rightI] + 0.587 * data[rightI + 1] + 0.114 * data[rightI + 2];
+        const lumaD = 0.299 * data[downI] + 0.587 * data[downI + 1] + 0.114 * data[downI + 2];
+        const edge = Math.abs(luma - lumaR) + Math.abs(luma - lumaD);
+        // Weight midtone facial contrast + edges inside the central column
+        const midtone = luma > 45 && luma < 225 ? 1.25 : 0.4;
+        const w = (edge + 2) * midtone;
+        centerYWeight += ny * w;
+        centerWeight += w;
+      }
+    }
+  }
+
+  const n = Math.max(1, count);
+  const meanLuma = sumY / n;
+  const variance = Math.max(0, sumSqY / n - meanLuma * meanLuma);
+  const contrast = Math.min(100, Math.sqrt(variance) * 1.4);
+  const warmth = (sumR - sumB) / (n * 255);
+  const subjectY = centerWeight > 0 ? centerYWeight / centerWeight : 0.44;
+  const blownRatio = brightCount / n;
+
+  let angleStatus: AngleStatus = 'good';
+  if (meanLuma < 52) {
+    angleStatus = 'too_dark';
+  } else if (blownRatio > 0.32 && meanLuma > 165) {
+    angleStatus = 'backlit';
+  } else if (device === 'phone' && deviceBetaDeg !== null) {
+    // Phone upright is ~90 deg; ideal slightly-above-eye portrait tilt is 74-96 deg
+    if (deviceBetaDeg < 72) angleStatus = 'tilt_down';
+    else if (deviceBetaDeg > 102) angleStatus = 'tilt_up';
+    else if (subjectY > 0.56) angleStatus = 'tilt_down';
+    else if (subjectY < 0.28) angleStatus = 'tilt_up';
+  } else if (device === 'macbook') {
+    // MacBook lid open >115 deg points up, dropping face lower in the square glass
+    if (subjectY > 0.54) angleStatus = 'tilt_down';
+    else if (subjectY < 0.29) angleStatus = 'tilt_up';
+  } else {
+    if (subjectY > 0.56) angleStatus = 'tilt_down';
+    else if (subjectY < 0.28) angleStatus = 'tilt_up';
+  }
+
+  const idealY = 0.4;
+  const yPenalty = Math.min(45, Math.abs(subjectY - idealY) * 140);
+  const lightPenalty = meanLuma < 65 ? (65 - meanLuma) * 0.7 : blownRatio > 0.32 ? 22 : 0;
+  const angleScore = Math.max(15, Math.min(100, Math.round(100 - yPenalty - lightPenalty)));
+
+  let recommendedFilter: PhotoFilterId = 'bw';
+  let filterReason: FrameAnalysis['filterReason'] = 'crisp';
+  if (catMode) {
+    recommendedFilter = 'infrared';
+    filterReason = 'ir';
+  } else if (meanLuma < 88) {
+    recommendedFilter = 'highkey';
+    filterReason = 'dim';
+  } else if (warmth < -0.035) {
+    recommendedFilter = 'soft';
+    filterReason = 'cool';
+  } else if (warmth > 0.06 && contrast < 52) {
+    recommendedFilter = 'warm';
+    filterReason = 'warm';
+  } else {
+    recommendedFilter = 'bw';
+    filterReason = 'crisp';
+  }
+
+  return {
+    meanLuma,
+    contrast,
+    warmth,
+    subjectY,
+    angleStatus,
+    angleScore,
+    recommendedFilter,
+    filterReason,
+  };
+}
+
+/** Downsamples RGBA to 32x32 luma buffer for real IR motion-fallback detection. */
+export function downsampleLuma(data: Uint8ClampedArray, width: number, height: number, grid = 32): Uint8Array {
+  const out = new Uint8Array(grid * grid);
+  for (let gy = 0; gy < grid; gy += 1) {
+    const sy = Math.min(height - 1, Math.floor(((gy + 0.5) * height) / grid));
+    for (let gx = 0; gx < grid; gx += 1) {
+      const sx = Math.min(width - 1, Math.floor(((gx + 0.5) * width) / grid));
+      const i = (sy * width + sx) * 4;
+      out[gy * grid + gx] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+    }
+  }
+  return out;
+}
+
+/** Fraction (0..1) of cells whose brightness shifted significantly between two frames. */
+export function computeFrameMotion(prev: Uint8Array, next: Uint8Array, threshold = 22): number {
+  const len = Math.min(prev.length, next.length);
+  if (len === 0) return 0;
+  let moved = 0;
+  for (let i = 0; i < len; i += 1) {
+    if (Math.abs(next[i] - prev[i]) >= threshold) moved += 1;
+  }
+  return moved / len;
+}
+
 /**
  * Booth print grade: black and white, hard contrast, grain, corner falloff.
  * The paper has no colour, so r, g and b always leave equal.
@@ -143,6 +315,82 @@ export function applyFilmStill(data: Uint8ClampedArray, width: number, height: n
       data[i] = v;
       data[i + 1] = v;
       data[i + 2] = v;
+    }
+  }
+}
+
+/**
+ * Applies one of the curated booth filters onto RGBA pixel data in-place.
+ * - bw: classic Berlin Kotti B&W
+ * - warm: warm silver-gelatin archival tone
+ * - soft: muted warm color film (tames blue laptop glare)
+ * - highkey: lifted bright monochrome for dim rooms
+ * - infrared: 红外摄像头 night-vision phosphor/IR camera look with subtle scanlines
+ */
+export function applyPhotoFilter(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  filter: PhotoFilterId = 'bw',
+): void {
+  if (filter === 'bw') {
+    applyFilmStill(data, width, height);
+    return;
+  }
+  const cx = width / 2;
+  const cy = height / 2;
+  const maxd = Math.hypot(cx, cy) || 1;
+
+  for (let y = 0; y < height; y += 1) {
+    const scanline = filter === 'infrared' && (y & 3) === 0 ? 0.86 : 1;
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+      h = (h ^ (h >>> 13)) >>> 0;
+      h = Math.imul(h, 1274126177);
+      const grain = ((h >>> 0) % 25) - 12;
+      const dist = Math.hypot(x - cx, y - cy) / maxd;
+      const fall = 1 - Math.max(0, dist - 0.52) * 0.48;
+
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+
+      if (filter === 'warm') {
+        const y0 = 0.299 * r + 0.587 * g + 0.114 * b;
+        const lifted = clampByte(((y0 - 120) * 1.12 + 128 + grain * 0.7) * fall);
+        data[i] = clampByte(Math.round(lifted * 1.07 + 8));
+        data[i + 1] = clampByte(Math.round(lifted * 0.99 + 3));
+        data[i + 2] = clampByte(Math.round(lifted * 0.86));
+      } else if (filter === 'soft') {
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        const sat = 0.74;
+        const lift = 14;
+        const nr = (luma + (r - luma) * sat) * 0.96 + lift + 5 + grain * 0.5;
+        const ng = (luma + (g - luma) * sat) * 0.95 + lift + 2 + grain * 0.5;
+        const nb = (luma + (b - luma) * sat) * 0.9 + lift - 4 + grain * 0.5;
+        data[i] = clampByte(Math.round(nr * (0.12 + 0.88 * fall)));
+        data[i + 1] = clampByte(Math.round(ng * (0.12 + 0.88 * fall)));
+        data[i + 2] = clampByte(Math.round(nb * (0.12 + 0.88 * fall)));
+      } else if (filter === 'highkey') {
+        const y0 = 0.299 * r + 0.587 * g + 0.114 * b;
+        // Gamma-lifted midtones for dim rooms / backlit MacBooks
+        const gamma = Math.pow(y0 / 255, 0.74) * 255;
+        const v = clampByte(Math.round(((gamma - 128) * 1.14 + 138 + grain * 0.65) * (0.2 + 0.8 * fall)));
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+      } else {
+        // infrared (红外摄像头): near-IR night-vision sensor curve + phosphor green glow
+        const irSignal = 0.42 * r + 0.5 * g + 0.08 * b;
+        const boosted = Math.pow(clampByte(irSignal * 1.18 + 10) / 255, 0.78) * 255;
+        const v = clampByte(Math.round((boosted + grain * 0.9) * (0.16 + 0.84 * fall) * scanline));
+        // Classic night-vision IR phosphor: deep dark-green shadows, bright mint-white hotspots
+        const hot = Math.max(0, v - 190) * 1.45;
+        data[i] = clampByte(Math.round(v * 0.22 + hot));
+        data[i + 1] = clampByte(Math.round(v * 1.04 + 6));
+        data[i + 2] = clampByte(Math.round(v * 0.34 + hot * 0.85));
+      }
     }
   }
 }
@@ -231,8 +479,8 @@ export function paintSimulationPixels(
   }
 }
 
-/** Draws cat ears + whiskers onto a square-ish frame. Used for the live preview and baked into captures. */
-export function captureFrame(video: HTMLVideoElement): HTMLCanvasElement {
+/** Captures a square still from the live camera and applies the selected booth filter. */
+export function captureFrame(video: HTMLVideoElement, filter: PhotoFilterId = 'bw'): HTMLCanvasElement {
   const vw = Math.max(1, video.videoWidth || 720);
   const vh = Math.max(1, video.videoHeight || 720);
   const crop = squareCrop(vw, vh);
@@ -250,13 +498,18 @@ export function captureFrame(video: HTMLVideoElement): HTMLCanvasElement {
   ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, cw, ch);
   ctx.restore();
   const image = ctx.getImageData(0, 0, cw, ch);
-  applyFilmStill(image.data, cw, ch);
+  applyPhotoFilter(image.data, cw, ch, filter);
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
 
 /** Graded square still for one simulate shot. `sway` is the countdown lean, -1..1. */
-export function simulationFrame(shot: number, sway = 0, size = 720): HTMLCanvasElement {
+export function simulationFrame(
+  shot: number,
+  sway = 0,
+  size = 720,
+  filter: PhotoFilterId = 'bw',
+): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   const width = size;
   const height = Math.max(1, Math.round(size * FRAME_RATIO));
@@ -266,7 +519,7 @@ export function simulationFrame(shot: number, sway = 0, size = 720): HTMLCanvasE
   if (!ctx) return canvas;
   const image = ctx.createImageData(width, height);
   paintSimulationPixels(image.data, width, height, shot, sway);
-  applyFilmStill(image.data, width, height);
+  applyPhotoFilter(image.data, width, height, filter);
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
