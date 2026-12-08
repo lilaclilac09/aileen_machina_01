@@ -535,22 +535,20 @@
 }
 
 .foto-sound {
-  border: 1px solid rgba(239, 232, 220, 0.24);
-  border-radius: 999px;
-  background: rgba(239, 232, 220, 0.06);
-  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  padding: 0;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 0.62rem;
-  letter-spacing: 0.12em;
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(239, 232, 220, 0.62);
+  color: rgba(239, 232, 220, 0.45);
   cursor: pointer;
   touch-action: manipulation;
 }
 
 .foto-sound.is-on {
-  border-color: rgba(239, 232, 220, 0.45);
-  color: #efe8dc;
+  color: rgba(239, 232, 220, 0.78);
 }
 
 /* Eye-line composition guide inside the mirror glass */
@@ -664,128 +662,20 @@
   white-space: nowrap;
 }
 
-/* Angle & Best Filter dock at the bottom of the cabin */
-.foto-dock {
+/* Minimal one-line angle whisper — shown only when angle needs adjustment */
+.foto-angle-whisper {
   position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 10px;
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 8px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(239, 232, 220, 0.18);
-  background: rgba(16, 18, 20, 0.8);
-  backdrop-filter: blur(8px);
-  color: #efe8dc;
-}
-
-.foto-angle-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.foto-device-switch {
-  display: inline-flex;
-  flex-shrink: 0;
-  border-radius: 999px;
-  border: 1px solid rgba(239, 232, 220, 0.24);
-  overflow: hidden;
-}
-
-.foto-device-switch button {
-  border: 0;
-  background: transparent;
-  color: rgba(239, 232, 220, 0.65);
-  padding: 3px 8px;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 0.56rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.foto-device-switch button.is-on {
-  background: #efe8dc;
-  color: #14110c;
-}
-
-.foto-angle-tip {
-  flex: 1;
-  min-width: 0;
-  font-size: 0.68rem;
-  line-height: 1.25;
-  color: #f3d7a8;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.foto-angle-tip.is-good {
-  color: #9be8b5;
-}
-
-.foto-filters {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.foto-filters::-webkit-scrollbar {
-  display: none;
-}
-
-.foto-filter-btn {
-  position: relative;
-  flex: 1 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 28px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(239, 232, 220, 0.22);
-  background: rgba(239, 232, 220, 0.06);
-  color: rgba(239, 232, 220, 0.8);
+  left: 16%;
+  right: 16%;
+  top: 54%;
+  z-index: 4;
+  margin: 0;
+  text-align: center;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 0.58rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.foto-filter-btn.is-on {
-  background: #efe8dc;
-  border-color: #efe8dc;
-  color: #14110c;
-}
-
-.foto-filter-btn.is-best:not(.is-on) {
-  border-color: rgba(155, 232, 181, 0.65);
-}
-
-.foto-best-dot {
-  font-style: normal;
-  font-size: 0.48rem;
-  padding: 1px 4px;
-  border-radius: 999px;
-  background: #235c38;
-  color: #c8f7d6;
   letter-spacing: 0.06em;
-}
-
-.foto-filter-btn.is-on .foto-best-dot {
-  background: #1c442b;
-  color: #d7fce3;
+  line-height: 1.35;
+  color: rgba(247, 240, 227, 0.9);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
 }

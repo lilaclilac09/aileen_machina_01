@@ -211,5 +211,6 @@ sound.setEnabled(false);
 assert('sound engine mute toggles cleanly', sound.isEnabled() === false);
 sound.dispose();
 assert('cat mode button is hidden (auto-triggered on live camera)', !page.includes('foto-cat-toggle'));
+assert('no settings bar dock in cabin UI', !page.includes('foto-dock'));
 
 console.log('photoautomat ok');

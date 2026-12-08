@@ -10,7 +10,6 @@ import {
   COUNT_BEAT_MS,
   DEVELOP_WALL_MS,
   FLASH_MS,
-  PHOTO_FILTERS,
   SHOT_COUNT,
   SHOT_CLOCK_SPEED,
   SWIPE_COMMIT,
@@ -231,6 +230,8 @@ export default function PhotoautomatTool() {
     let raf = 0;
     let last = 0;
     let lastAnalyze = 0;
+    let pendingFilter: PhotoFilterId | null = null;
+    let pendingHits = 0;
     const tick = (now: number) => {
       if (now - last > 48) {
         last = now;
@@ -253,16 +254,27 @@ export default function PhotoautomatTool() {
             const image = ctx.getImageData(0, 0, side, side);
             if (now - lastAnalyze > 280) {
               lastAnalyze = now;
-              setAnalysis(
-                analyzeFrameForBooth(
-                  image.data,
-                  side,
-                  side,
-                  deviceRef.current,
-                  betaRef.current,
-                  catModeRef.current,
-                ),
+              const next = analyzeFrameForBooth(
+                image.data,
+                side,
+                side,
+                deviceRef.current,
+                betaRef.current,
+                catModeRef.current,
               );
+              setAnalysis(next);
+              if (!catModeRef.current && next.recommendedFilter !== 'infrared') {
+                if (next.recommendedFilter === pendingFilter) {
+                  pendingHits += 1;
+                } else {
+                  pendingFilter = next.recommendedFilter;
+                  pendingHits = 1;
+                }
+                if (pendingHits >= 2 && filterRef.current !== next.recommendedFilter) {
+                  filterRef.current = next.recommendedFilter;
+                  setFilter(next.recommendedFilter);
+                }
+              }
             }
             const activeFilter = filterRef.current;
             if (activeFilter === 'bw') applyFilmStill(image.data, side, side);
@@ -585,12 +597,9 @@ export default function PhotoautomatTool() {
               ? tx.swipe
               : tx.allow;
 
-  const angleTip = !analysis
-    ? device === 'macbook'
-      ? tx.angleMacCloseLid
-      : tx.anglePhoneTiltDown
-    : analysis.angleStatus === 'good'
-      ? tx.angleGood
+  const angleHint =
+    !analysis || analysis.angleStatus === 'good'
+      ? null
       : analysis.angleStatus === 'too_dark'
         ? tx.angleDark
         : analysis.angleStatus === 'backlit'
@@ -602,14 +611,6 @@ export default function PhotoautomatTool() {
             : device === 'macbook'
               ? tx.angleMacRaise
               : tx.anglePhoneLift;
-
-  const filterLabels: Record<PhotoFilterId, string> = {
-    bw: tx.filterBw,
-    warm: tx.filterWarm,
-    soft: tx.filterSoft,
-    highkey: tx.filterHighkey,
-    infrared: tx.filterInfrared,
-  };
 
   const catWatchLabel =
     catState === 'locked'
@@ -813,58 +814,10 @@ export default function PhotoautomatTool() {
               </button>
             </div>
           ) : null}
-          {!shooting && (phase === 'idle' || phase === 'ready' || phase === 'blocked') ? (
-            <div className="foto-dock" data-testid="foto-dock">
-              <div className="foto-angle-row">
-                <div className="foto-device-switch" role="group" aria-label="device angle">
-                  <button
-                    type="button"
-                    className={device === 'macbook' ? 'is-on' : undefined}
-                    data-testid="foto-device-macbook"
-                    aria-pressed={device === 'macbook'}
-                    onClick={() => setDevice('macbook')}
-                  >
-                    {tx.deviceMac}
-                  </button>
-                  <button
-                    type="button"
-                    className={device === 'phone' ? 'is-on' : undefined}
-                    data-testid="foto-device-phone"
-                    aria-pressed={device === 'phone'}
-                    onClick={() => setDevice('phone')}
-                  >
-                    {tx.devicePhone}
-                  </button>
-                </div>
-                <span
-                  className={`foto-angle-tip${analysis?.angleStatus === 'good' ? ' is-good' : ''}`}
-                  data-testid="foto-angle-tip"
-                >
-                  {angleTip}
-                </span>
-              </div>
-              <div className="foto-filters" role="group" aria-label="filters" data-testid="foto-filters">
-                {PHOTO_FILTERS.map((id) => {
-                  const isBest = analysis?.recommendedFilter === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`foto-filter-btn${filter === id ? ' is-on' : ''}${isBest ? ' is-best' : ''}`}
-                      data-testid={`foto-filter-${id}`}
-                      aria-pressed={filter === id}
-                      onClick={() => {
-                        soundRef.current?.unlock();
-                        setFilter(id);
-                      }}
-                    >
-                      <span>{filterLabels[id]}</span>
-                      {isBest ? <em className="foto-best-dot">{tx.bestTag}</em> : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          {live && phase === 'ready' && !catMode && angleHint ? (
+            <p className="foto-angle-whisper" data-testid="foto-angle-tip" role="status">
+              {angleHint}
+            </p>
           ) : null}
         </div>
       )}
