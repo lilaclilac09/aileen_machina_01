@@ -210,5 +210,6 @@ assert('sound engine instantiates safely in node', sound.isEnabled() === true);
 sound.setEnabled(false);
 assert('sound engine mute toggles cleanly', sound.isEnabled() === false);
 sound.dispose();
+assert('cat mode button is hidden (auto-triggered on live camera)', !page.includes('foto-cat-toggle'));
 
 console.log('photoautomat ok');

@@ -20,10 +20,8 @@ import {
   attachCameraStream,
   captureFrame,
   composeSheet,
-  computeFrameMotion,
   detectDeviceKind,
   downloadCanvas,
-  downsampleLuma,
   listCameras,
   requestUserCamera,
   simulationFrame,
@@ -42,7 +40,7 @@ import './photoautomat.css';
 const PhotoautomatStage = dynamic(() => import('./PhotoautomatStage'), { ssr: false });
 
 type Phase = 'outside' | 'idle' | 'ready' | 'armed' | 'count' | 'flash' | 'develop' | 'print' | 'blocked';
-type CatWatchState = 'idle' | 'loading' | 'scanning' | 'motion' | 'locked';
+type CatWatchState = 'idle' | 'detected' | 'locked';
 type CatBox = { x: number; y: number; w: number; h: number; score: number };
 
 type CocoModel = {
@@ -395,29 +393,15 @@ export default function PhotoautomatTool() {
     await runSequence('simulate');
   }, [runSequence]);
 
-  function onToggleCatMode() {
-    soundRef.current?.unlock();
-    const next = !catMode;
-    setCatMode(next);
-    if (next) {
-      if (filter !== 'infrared') prevFilterRef.current = filter;
-      setFilter('infrared');
-      if (phase === 'idle' || phase === 'blocked') {
-        void openCamera();
-      }
-    } else {
-      setCatBox(null);
-      setCatState('idle');
-      if (filter === 'infrared') setFilter(prevFilterRef.current);
-    }
-  }
-
-  // IR Cat Camera mode: sequential COCO-SSD cat detection on a dedicated 320x320 canvas
-  // (avoids overlapping inferences and hidden-video WebKit stalls). Falls back to real IR motion detection if offline.
+  // Hidden auto-triggered IR Cat Camera: silently watches whenever the camera is live.
+  // The moment a cat pops in front of the lens, switches to infrared night-vision HUD and auto-captures the strip.
   useEffect(() => {
-    if (!catMode || phase !== 'ready' || !live) {
-      setCatState('idle');
+    if (phase !== 'ready' || !live) {
       setCatBox(null);
+      if (phase === 'idle' || phase === 'outside' || phase === 'blocked') {
+        setCatMode(false);
+        setCatState('idle');
+      }
       return;
     }
     let cancelled = false;
@@ -442,93 +426,74 @@ export default function PhotoautomatTool() {
     const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
     void (async () => {
-      setCatState('loading');
       let model: CocoModel | null = null;
       try {
         model = await loadCatDetector();
       } catch {
-        model = null;
+        // Stay silent if offline/blocked so humans are never false-triggered.
+        return;
       }
-      if (cancelled) return;
+      if (cancelled || !model) return;
 
-      if (model) {
-        setCatState('scanning');
-        let hits = 0;
-        while (!cancelled && liveRef.current && catModeRef.current) {
-          if (drawSourceFrame()) {
-            try {
-              const preds = await model.detect(detectCanvas);
-              if (cancelled) return;
-              const bestCat = preds
-                .filter((p) => p.class === 'cat' && p.score >= 0.35)
-                .sort((a, b) => b.score - a.score)[0];
-              if (bestCat) {
-                const [bx, by, bw, bh] = bestCat.bbox;
-                setCatBox({
-                  x: Math.max(0, Math.min(1, bx / detectSide)),
-                  y: Math.max(0, Math.min(1, by / detectSide)),
-                  w: Math.max(0.08, Math.min(1, bw / detectSide)),
-                  h: Math.max(0.08, Math.min(1, bh / detectSide)),
-                  score: bestCat.score,
-                });
-                hits += 1;
-                if (hits >= 2) {
-                  setCatState('locked');
-                  soundRef.current?.playCatLock();
-                  await sleep(360);
-                  if (!cancelled && liveRef.current) void startBooth();
-                  return;
-                }
-              } else {
-                hits = 0;
-                setCatBox(null);
+      let hits = 0;
+      let autoTriggeredIr = false;
+      while (!cancelled && liveRef.current) {
+        if (drawSourceFrame()) {
+          try {
+            const preds = await model.detect(detectCanvas);
+            if (cancelled) return;
+            const bestCat = preds
+              .filter((p) => p.class === 'cat' && p.score >= 0.35)
+              .sort((a, b) => b.score - a.score)[0];
+            if (bestCat) {
+              const [bx, by, bw, bh] = bestCat.bbox;
+              if (!autoTriggeredIr) {
+                autoTriggeredIr = true;
+                if (filterRef.current !== 'infrared') prevFilterRef.current = filterRef.current;
+                filterRef.current = 'infrared';
+                setFilter('infrared');
+                setCatMode(true);
               }
-            } catch {
-              /* skip transient frame error */
-            }
-          }
-          await sleep(320);
-        }
-      } else {
-        // Honest fallback when TFJS CDN is unreachable: real pixel-diff IR motion sensor
-        setCatState('motion');
-        let prevLuma: Uint8Array | null = null;
-        let warmup = 0;
-        let motionHits = 0;
-        while (!cancelled && liveRef.current && catModeRef.current) {
-          if (drawSourceFrame() && detectCtx) {
-            const img = detectCtx.getImageData(0, 0, detectSide, detectSide);
-            const cur = downsampleLuma(img.data, detectSide, detectSide, 32);
-            if (prevLuma && warmup >= 2) {
-              const delta = computeFrameMotion(prevLuma, cur, 24);
-              if (delta >= 0.065) {
-                motionHits += 1;
-                if (motionHits >= 2) {
-                  setCatState('locked');
-                  soundRef.current?.playCatLock();
-                  await sleep(320);
-                  if (!cancelled && liveRef.current) void startBooth();
-                  return;
-                }
-              } else {
-                motionHits = 0;
+              setCatState('detected');
+              setCatBox({
+                x: Math.max(0, Math.min(1, bx / detectSide)),
+                y: Math.max(0, Math.min(1, by / detectSide)),
+                w: Math.max(0.08, Math.min(1, bw / detectSide)),
+                h: Math.max(0.08, Math.min(1, bh / detectSide)),
+                score: bestCat.score,
+              });
+              hits += 1;
+              if (hits >= 2) {
+                setCatState('locked');
+                soundRef.current?.playCatLock();
+                await sleep(360);
+                if (!cancelled && liveRef.current) void startBooth();
+                return;
               }
             } else {
-              warmup += 1;
+              hits = 0;
+              setCatBox(null);
+              if (autoTriggeredIr) {
+                autoTriggeredIr = false;
+                setCatMode(false);
+                setCatState('idle');
+                filterRef.current = prevFilterRef.current;
+                setFilter(prevFilterRef.current);
+              }
             }
-            prevLuma = cur;
+          } catch {
+            /* skip transient frame error */
           }
-          await sleep(350);
         }
+        await sleep(360);
       }
     })();
 
     return () => {
       cancelled = true;
       setCatBox(null);
-      setCatState('idle');
     };
-  }, [phase, catMode, live, startBooth]);
+  }, [phase, live, startBooth]);
 
   function pointerPos(clientX: number) {
     const slot = slotRef.current;
@@ -586,6 +551,12 @@ export default function PhotoautomatTool() {
     setLive(false);
     setAnalysis(null);
     setCatBox(null);
+    if (catModeRef.current) {
+      setCatMode(false);
+      setCatState('idle');
+      filterRef.current = prevFilterRef.current;
+      setFilter(prevFilterRef.current);
+    }
     gradedOnce.current = false;
     setGraded(false);
     stopStream();
@@ -641,15 +612,11 @@ export default function PhotoautomatTool() {
   };
 
   const catWatchLabel =
-    catState === 'loading'
-      ? tx.catLoading
-      : catState === 'motion'
-        ? tx.catMotionFallback
-        : catState === 'locked'
-          ? tx.catLocked
-          : catState === 'scanning'
-            ? tx.waitCat
-            : null;
+    catState === 'locked'
+      ? tx.catLocked
+      : catState === 'detected'
+        ? tx.waitCat
+        : null;
 
   return (
     <div
@@ -775,15 +742,6 @@ export default function PhotoautomatTool() {
             ) : null}
             {count != null ? <div className="foto-count">{count}</div> : null}
           </div>
-          <button
-            type="button"
-            className={`foto-cat${catMode ? ' is-on' : ''}`}
-            data-testid="foto-cat-toggle"
-            aria-pressed={catMode}
-            onClick={onToggleCatMode}
-          >
-            {tx.catMode}
-          </button>
           {catWatchLabel ? (
             <div
               className={`foto-cat-watch is-live${catState === 'locked' ? ' is-locked' : ''}`}
