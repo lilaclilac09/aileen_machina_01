@@ -13,25 +13,58 @@ import {
   SHOT_COUNT,
   SHOT_CLOCK_SPEED,
   SWIPE_COMMIT,
+  analyzeFrameForBooth,
+  applyFilmStill,
+  applyPhotoFilter,
   attachCameraStream,
   captureFrame,
   composeSheet,
+  detectDeviceKind,
   downloadCanvas,
   listCameras,
   requestUserCamera,
-  type CameraChoice,
   simulationFrame,
   squareCrop,
-  applyFilmStill,
+  type CameraChoice,
+  type DeviceKind,
+  type FrameAnalysis,
+  type PhotoFilterId,
 } from '../../lib/tools/photoautomat';
 import { flashTimesMs } from '../../lib/tools/photoautomatData';
 import { paintCabinInterior } from '../../lib/tools/photoautomatPaint';
+import { createBoothSound, type BoothSoundEngine } from '../../lib/tools/photoautomatSound';
 import type { BoothStageHandle } from '../../lib/tools/photoautomatStage';
 import './photoautomat.css';
 
 const PhotoautomatStage = dynamic(() => import('./PhotoautomatStage'), { ssr: false });
 
 type Phase = 'outside' | 'idle' | 'ready' | 'armed' | 'count' | 'flash' | 'develop' | 'print' | 'blocked';
+type CatWatchState = 'idle' | 'detected' | 'locked';
+type CatBox = { x: number; y: number; w: number; h: number; score: number };
+
+type CocoModel = {
+  detect: (input: HTMLCanvasElement | HTMLVideoElement) => Promise<
+    Array<{ class: string; score: number; bbox: [number, number, number, number] }>
+  >;
+};
+
+let cachedCatModelPromise: Promise<CocoModel> | null = null;
+
+async function loadCatDetector(): Promise<CocoModel> {
+  if (!cachedCatModelPromise) {
+    cachedCatModelPromise = (async () => {
+      const [cocoSsd] = await Promise.all([
+        import('@tensorflow-models/coco-ssd'),
+        import('@tensorflow/tfjs'), // peer backend — loaded for side effects
+      ]);
+      return cocoSsd.load({ base: 'lite_mobilenet_v2' }) as Promise<CocoModel>;
+    })().catch((err) => {
+      cachedCatModelPromise = null;
+      throw err;
+    });
+  }
+  return cachedCatModelPromise;
+}
 
 function AllowPrompt({
   template,
@@ -84,6 +117,7 @@ export default function PhotoautomatTool() {
   const liveRef = useRef(true);
   const gradedOnce = useRef(false);
   const stageRef = useRef<BoothStageHandle | null>(null);
+  const soundRef = useRef<BoothSoundEngine | null>(null);
   const [cameras, setCameras] = useState<CameraChoice[]>([]);
   const [cameraId, setCameraId] = useState<string | null>(null);
   const [street, setStreet] = useState(true);
@@ -94,8 +128,17 @@ export default function PhotoautomatTool() {
   const [live, setLive] = useState(false);
   const [graded, setGraded] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
+  const [soundOn, setSoundOn] = useState(true);
+  const [filter, setFilter] = useState<PhotoFilterId>('bw');
+  const filterRef = useRef<PhotoFilterId>('bw');
+  const prevFilterRef = useRef<PhotoFilterId>('bw');
+  const [device, setDevice] = useState<DeviceKind>('macbook');
+  const deviceRef = useRef<DeviceKind>('macbook');
+  const betaRef = useRef<number | null>(null);
+  const [analysis, setAnalysis] = useState<FrameAnalysis | null>(null);
   const [catMode, setCatMode] = useState(false);
-  const [catWatch, setCatWatch] = useState(false);
+  const [catState, setCatState] = useState<CatWatchState>('idle');
+  const [catBox, setCatBox] = useState<CatBox | null>(null);
   const catModeRef = useRef(false);
   const allowRef = useRef<HTMLButtonElement>(null);
   const [cabinWall, setCabinWall] = useState('/tools/photoautomat/interior.jpg');
@@ -122,16 +165,53 @@ export default function PhotoautomatTool() {
   }, []);
 
   useEffect(() => {
+    setDevice(detectDeviceKind());
+    const engine = createBoothSound();
+    soundRef.current = engine;
     liveRef.current = true;
     return () => {
       liveRef.current = false;
       stopStream();
+      engine.dispose();
+      soundRef.current = null;
     };
   }, [stopStream]);
 
   useEffect(() => {
     catModeRef.current = catMode;
   }, [catMode]);
+
+  useEffect(() => {
+    filterRef.current = filter;
+  }, [filter]);
+
+  useEffect(() => {
+    deviceRef.current = device;
+  }, [device]);
+
+  // Read real phone tilt (beta) when in phone mode if supported by the browser.
+  useEffect(() => {
+    if (device !== 'phone' || typeof window === 'undefined') {
+      betaRef.current = null;
+      return;
+    }
+    const onOrient = (event: DeviceOrientationEvent) => {
+      if (typeof event.beta === 'number' && Number.isFinite(event.beta)) {
+        betaRef.current = event.beta;
+      }
+    };
+    window.addEventListener('deviceorientation', onOrient);
+    return () => window.removeEventListener('deviceorientation', onOrient);
+  }, [device]);
+
+  const onStreet = phase === 'outside' || phase === 'develop' || (street && phase === 'print');
+
+  useEffect(() => {
+    const engine = soundRef.current;
+    if (!engine) return;
+    engine.setEnabled(soundOn);
+    engine.setAmbience(!soundOn ? 'off' : onStreet ? 'street' : 'cabin');
+  }, [soundOn, onStreet]);
 
   useEffect(() => {
     if (phase === 'idle' || phase === 'blocked') allowRef.current?.focus();
@@ -149,6 +229,9 @@ export default function PhotoautomatTool() {
     if (!live) return;
     let raf = 0;
     let last = 0;
+    let lastAnalyze = 0;
+    let pendingFilter: PhotoFilterId | null = null;
+    let pendingHits = 0;
     const tick = (now: number) => {
       if (now - last > 48) {
         last = now;
@@ -169,7 +252,33 @@ export default function PhotoautomatTool() {
             ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, side, side);
             ctx.restore();
             const image = ctx.getImageData(0, 0, side, side);
-            applyFilmStill(image.data, side, side);
+            if (now - lastAnalyze > 280) {
+              lastAnalyze = now;
+              const next = analyzeFrameForBooth(
+                image.data,
+                side,
+                side,
+                deviceRef.current,
+                betaRef.current,
+                catModeRef.current,
+              );
+              setAnalysis(next);
+              if (!catModeRef.current && next.recommendedFilter !== 'infrared') {
+                if (next.recommendedFilter === pendingFilter) {
+                  pendingHits += 1;
+                } else {
+                  pendingFilter = next.recommendedFilter;
+                  pendingHits = 1;
+                }
+                if (pendingHits >= 2 && filterRef.current !== next.recommendedFilter) {
+                  filterRef.current = next.recommendedFilter;
+                  setFilter(next.recommendedFilter);
+                }
+              }
+            }
+            const activeFilter = filterRef.current;
+            if (activeFilter === 'bw') applyFilmStill(image.data, side, side);
+            else applyPhotoFilter(image.data, side, side, activeFilter);
             ctx.putImageData(image, 0, 0);
             if (!gradedOnce.current) {
               gradedOnce.current = true;
@@ -185,6 +294,7 @@ export default function PhotoautomatTool() {
   }, [live]);
 
   const openCamera = useCallback(async (deviceId?: string) => {
+    soundRef.current?.unlock();
     if (streamRef.current && !deviceId) return streamRef.current;
     try {
       const stream = await requestUserCamera(deviceId);
@@ -225,6 +335,7 @@ export default function PhotoautomatTool() {
     try {
       framesRef.current = [];
       setShots(0);
+      const activeFilter = filterRef.current;
       const flashes = flashTimesMs(SHOT_COUNT);
       const started = performance.now();
       const until = (ms: number) =>
@@ -235,17 +346,19 @@ export default function PhotoautomatTool() {
           if (!liveRef.current) return;
           setPhase('count');
           setCount(beat);
-          if (mode === 'simulate') showFrame(simulationFrame(n, (beat - 2) * 0.35, 640));
+          soundRef.current?.playTick(beat);
+          if (mode === 'simulate') showFrame(simulationFrame(n, (beat - 2) * 0.35, 640, activeFilter));
         }
         await until(flashes[n]);
         if (!liveRef.current) return;
         setCount(null);
         setPhase('flash');
+        soundRef.current?.playFlash();
         await new Promise((r) => window.setTimeout(r, FLASH_MS));
         const frame =
           mode === 'simulate'
-            ? simulationFrame(n, 0, 720)
-            : captureFrame(video!);
+            ? simulationFrame(n, 0, 720, activeFilter)
+            : captureFrame(video!, activeFilter);
         framesRef.current.push(frame);
         if (mode === 'simulate') showFrame(frame);
         setShots(n + 1);
@@ -258,6 +371,7 @@ export default function PhotoautomatTool() {
       const stage = stageRef.current;
       if (stage) {
         setPhase('develop');
+        soundRef.current?.playDevelop();
         await stage.develop(sheet, DEVELOP_WALL_MS);
       }
       const blob = await new Promise<Blob | null>((resolve) => sheet.toBlob(resolve, 'image/png'));
@@ -266,6 +380,7 @@ export default function PhotoautomatTool() {
         if (prev) URL.revokeObjectURL(prev);
         return URL.createObjectURL(blob);
       });
+      soundRef.current?.playStripDrop();
       setPhase('print');
     } finally {
       runningRef.current = false;
@@ -277,59 +392,120 @@ export default function PhotoautomatTool() {
       setDrag(0);
       return;
     }
+    soundRef.current?.playSwipe();
     setDrag(1);
     setPhase('armed');
     await runSequence('camera');
   }, [runSequence]);
 
   const startSimulation = useCallback(async () => {
+    soundRef.current?.unlock();
+    soundRef.current?.playSwipe();
     setPhase('armed');
     await runSequence('simulate');
   }, [runSequence]);
 
-  // Cat mode: the cat is the photographer — watch for one and fire the 4-shot burst.
+  // Hidden auto-triggered IR Cat Camera: silently watches whenever the camera is live.
+  // The moment a cat pops in front of the lens, switches to infrared night-vision HUD and auto-captures the strip.
   useEffect(() => {
-    if (!catMode || phase !== 'ready') return;
+    if (phase !== 'ready' || !live) {
+      setCatBox(null);
+      if (phase === 'idle' || phase === 'outside' || phase === 'blocked') {
+        setCatMode(false);
+        setCatState('idle');
+      }
+      return;
+    }
     let cancelled = false;
-    let interval: number | undefined;
-    let hits = 0;
-    const video = videoRef.current;
-    if (!video) return;
+    const detectSide = 320;
+    const detectCanvas = document.createElement('canvas');
+    detectCanvas.width = detectSide;
+    detectCanvas.height = detectSide;
+    const detectCtx = detectCanvas.getContext('2d', { willReadFrequently: true });
+
+    const drawSourceFrame = (): boolean => {
+      const video = videoRef.current;
+      if (!video || !detectCtx || video.readyState < 2 || video.videoWidth === 0) return false;
+      const crop = squareCrop(video.videoWidth, video.videoHeight);
+      detectCtx.save();
+      detectCtx.translate(detectSide, 0);
+      detectCtx.scale(-1, 1);
+      detectCtx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, detectSide, detectSide);
+      detectCtx.restore();
+      return true;
+    };
+
+    const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
     void (async () => {
+      let model: CocoModel | null = null;
       try {
-        const [cocoSsd] = await Promise.all([
-          import('@tensorflow-models/coco-ssd'),
-          import('@tensorflow/tfjs'), // peer backend — loaded for side effects
-        ]);
-        if (cancelled) return;
-        const model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
-        if (cancelled) return;
-        setCatWatch(true);
-        interval = window.setInterval(() => {
-          void model.detect(video).then((preds) => {
+        model = await loadCatDetector();
+      } catch {
+        // Stay silent if offline/blocked so humans are never false-triggered.
+        return;
+      }
+      if (cancelled || !model) return;
+
+      let hits = 0;
+      let autoTriggeredIr = false;
+      while (!cancelled && liveRef.current) {
+        if (drawSourceFrame()) {
+          try {
+            const preds = await model.detect(detectCanvas);
             if (cancelled) return;
-            if (preds.some((p) => p.class === 'cat' && p.score > 0.5)) {
+            const bestCat = preds
+              .filter((p) => p.class === 'cat' && p.score >= 0.35)
+              .sort((a, b) => b.score - a.score)[0];
+            if (bestCat) {
+              const [bx, by, bw, bh] = bestCat.bbox;
+              if (!autoTriggeredIr) {
+                autoTriggeredIr = true;
+                if (filterRef.current !== 'infrared') prevFilterRef.current = filterRef.current;
+                filterRef.current = 'infrared';
+                setFilter('infrared');
+                setCatMode(true);
+              }
+              setCatState('detected');
+              setCatBox({
+                x: Math.max(0, Math.min(1, bx / detectSide)),
+                y: Math.max(0, Math.min(1, by / detectSide)),
+                w: Math.max(0.08, Math.min(1, bw / detectSide)),
+                h: Math.max(0.08, Math.min(1, bh / detectSide)),
+                score: bestCat.score,
+              });
               hits += 1;
               if (hits >= 2) {
-                window.clearInterval(interval);
-                void startBooth();
+                setCatState('locked');
+                soundRef.current?.playCatLock();
+                await sleep(360);
+                if (!cancelled && liveRef.current) void startBooth();
+                return;
               }
             } else {
               hits = 0;
+              setCatBox(null);
+              if (autoTriggeredIr) {
+                autoTriggeredIr = false;
+                setCatMode(false);
+                setCatState('idle');
+                filterRef.current = prevFilterRef.current;
+                setFilter(prevFilterRef.current);
+              }
             }
-          });
-        }, 400);
-      } catch {
-        // model failed to load (offline etc.) — fall back to one auto-burst so the mode still works
-        if (!cancelled) window.setTimeout(() => void startBooth(), 1500);
+          } catch {
+            /* skip transient frame error */
+          }
+        }
+        await sleep(360);
       }
     })();
+
     return () => {
       cancelled = true;
-      if (interval) window.clearInterval(interval);
-      setCatWatch(false);
+      setCatBox(null);
     };
-  }, [phase, catMode, startBooth]);
+  }, [phase, live, startBooth]);
 
   function pointerPos(clientX: number) {
     const slot = slotRef.current;
@@ -340,6 +516,7 @@ export default function PhotoautomatTool() {
 
   function onPointerDown(event: PointerEvent<HTMLButtonElement>) {
     if (phase !== 'ready') return;
+    soundRef.current?.unlock();
     dragRef.current = true;
     event.currentTarget.setPointerCapture(event.pointerId);
     const next = pointerPos(event.clientX);
@@ -384,6 +561,14 @@ export default function PhotoautomatTool() {
     setCount(null);
     setDrag(0);
     setLive(false);
+    setAnalysis(null);
+    setCatBox(null);
+    if (catModeRef.current) {
+      setCatMode(false);
+      setCatState('idle');
+      filterRef.current = prevFilterRef.current;
+      setFilter(prevFilterRef.current);
+    }
     gradedOnce.current = false;
     setGraded(false);
     stopStream();
@@ -400,7 +585,6 @@ export default function PhotoautomatTool() {
   }
 
   const shooting = phase === 'count' || phase === 'flash' || phase === 'armed';
-  const onStreet = phase === 'outside' || phase === 'develop' || (street && phase === 'print');
   const canLeave = street && (phase === 'idle' || phase === 'ready' || phase === 'blocked');
   const status =
     phase === 'blocked'
@@ -413,20 +597,60 @@ export default function PhotoautomatTool() {
               ? tx.swipe
               : tx.allow;
 
+  const angleHint =
+    !analysis || analysis.angleStatus === 'good'
+      ? null
+      : analysis.angleStatus === 'too_dark'
+        ? tx.angleDark
+        : analysis.angleStatus === 'backlit'
+          ? tx.angleBacklit
+          : analysis.angleStatus === 'tilt_down'
+            ? device === 'macbook'
+              ? tx.angleMacCloseLid
+              : tx.anglePhoneTiltDown
+            : device === 'macbook'
+              ? tx.angleMacRaise
+              : tx.anglePhoneLift;
+
+  const catWatchLabel =
+    catState === 'locked'
+      ? tx.catLocked
+      : catState === 'detected'
+        ? tx.waitCat
+        : null;
+
   return (
-    <div className="foto-root" data-testid="foto-root" data-phase={phase} data-live={live ? 'yes' : 'no'}>
+    <div
+      className="foto-root"
+      data-testid="foto-root"
+      data-phase={phase}
+      data-live={live ? 'yes' : 'no'}
+      data-filter={filter}
+      data-cat-mode={catMode ? 'on' : 'off'}
+    >
       <ScrollUnlock />
       <div className="foto-top">
         <Link href="/tools" className="foto-back">
           {tx.backToTools}
         </Link>
-        {canLeave ? (
-          <button type="button" className="foto-out" data-testid="foto-out" onClick={leaveCabin}>
-            {tx.outside}
+        <div className="foto-top-right">
+          <button
+            type="button"
+            className={`foto-sound${soundOn ? ' is-on' : ''}`}
+            data-testid="foto-sound"
+            aria-pressed={soundOn}
+            onClick={() => setSoundOn((now) => !now)}
+          >
+            {soundOn ? tx.soundOn : tx.soundOff}
           </button>
-        ) : (
-          <span className="foto-tag">{tx.tag}</span>
-        )}
+          {canLeave ? (
+            <button type="button" className="foto-out" data-testid="foto-out" onClick={leaveCabin}>
+              {tx.outside}
+            </button>
+          ) : (
+            <span className="foto-tag">{tx.tag}</span>
+          )}
+        </div>
       </div>
 
       {street ? (
@@ -441,7 +665,14 @@ export default function PhotoautomatTool() {
             setStreet(false);
             setPhase((now) => (now === 'outside' ? 'idle' : now));
           }}
-          onEntered={() => setPhase('idle')}
+          onCurtain={() => {
+            soundRef.current?.unlock();
+            soundRef.current?.playCurtain();
+          }}
+          onEntered={() => {
+            soundRef.current?.unlock();
+            setPhase('idle');
+          }}
           onSave={() => void onDownload()}
           onAgain={onAgain}
         />
@@ -461,11 +692,11 @@ export default function PhotoautomatTool() {
         </div>
       ) : (
         <div
-          className="foto-cabin"
+          className={`foto-cabin${catMode ? ' is-ir' : ''}`}
           data-testid="foto-cabin"
           style={{ backgroundImage: `url(${cabinWall})` }}
         >
-          <div className="foto-glass">
+          <div className={`foto-glass${catMode ? ' is-ir' : ''}`}>
             <video
               ref={videoRef}
               className={`foto-video${live && !graded ? ' is-live' : ''}`}
@@ -480,18 +711,47 @@ export default function PhotoautomatTool() {
               className={`foto-preview${graded ? ' is-on' : ''}`}
               data-testid="foto-preview"
             />
+            {live && phase === 'ready' && !catMode ? (
+              <div
+                className={`foto-guide-overlay${analysis?.angleStatus === 'good' ? ' is-good' : ''}`}
+                aria-hidden="true"
+              >
+                <span className="foto-eyeline" />
+              </div>
+            ) : null}
+            {catMode ? (
+              <div className="foto-ir-hud" data-testid="foto-ir-hud" aria-hidden="true">
+                <span className="foto-ir-rec">
+                  <i className="foto-ir-dot" />
+                  IR-CAM · AUTO
+                </span>
+                <span className="foto-ir-cross" />
+                {catBox ? (
+                  <div
+                    className="foto-ir-box"
+                    style={{
+                      left: `${catBox.x * 100}%`,
+                      top: `${catBox.y * 100}%`,
+                      width: `${catBox.w * 100}%`,
+                      height: `${catBox.h * 100}%`,
+                    }}
+                  >
+                    <span className="foto-ir-tag">CAT {Math.round(catBox.score * 100)}%</span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             {count != null ? <div className="foto-count">{count}</div> : null}
           </div>
-          <button
-            type="button"
-            className={`foto-cat${catMode ? ' is-on' : ''}`}
-            data-testid="foto-cat-toggle"
-            aria-pressed={catMode}
-            onClick={() => setCatMode((now) => !now)}
-          >
-            {tx.catMode}
-          </button>
-          {catWatch ? <div className="foto-cat-watch is-live" role="status">{tx.waitCat}</div> : null}
+          {catWatchLabel ? (
+            <div
+              className={`foto-cat-watch is-live${catState === 'locked' ? ' is-locked' : ''}`}
+              data-testid="foto-cat-watch"
+              role="status"
+            >
+              {catWatchLabel}
+            </div>
+          ) : null}
           {phase === 'idle' || phase === 'blocked' ? (
             <div className="foto-sit" data-testid="foto-sit" role="dialog" aria-modal="true" aria-label={tx.allow}>
               <button
@@ -553,6 +813,11 @@ export default function PhotoautomatTool() {
                 {tx.swipe}
               </button>
             </div>
+          ) : null}
+          {live && phase === 'ready' && !catMode && angleHint ? (
+            <p className="foto-angle-whisper" data-testid="foto-angle-tip" role="status">
+              {angleHint}
+            </p>
           ) : null}
         </div>
       )}

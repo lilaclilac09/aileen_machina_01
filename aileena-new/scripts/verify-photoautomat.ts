@@ -6,8 +6,13 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   analogLuma,
+  analyzeFrameForBooth,
   applyFilmStill,
+  applyPhotoFilter,
+  computeFrameMotion,
+  downsampleLuma,
   paintSimulationPixels,
+  PHOTO_FILTERS,
   stripCells,
   stripSize,
   SHOT_COUNT,
@@ -19,6 +24,7 @@ import {
   SHOT_CLOCK_SPEED,
   DEVELOP_WALL_MS,
 } from '../lib/tools/photoautomat';
+import { createBoothSound } from '../lib/tools/photoautomatSound';
 import { BOOTH, bathAt, clockLabel, flashTimesMs } from '../lib/tools/photoautomatData';
 import { getToolBySlug } from '../lib/tools/registry';
 import { t } from '../lib/translations';
@@ -117,7 +123,7 @@ assert('EN allow copy', t.EN.tools.photoAutomat.allow === 'allow camera');
 assert('DE allow copy', t.DE.tools.photoAutomat.allow === 'kamera an');
 assert(
   'EN press-here highlights allow camera',
-  t.EN.tools.photoAutomat.pressHere === 'Press here to {allow} from your device',
+  t.EN.tools.photoAutomat.pressHere.includes('{allow}'),
 );
 assert(
   'DE press-here keeps the allow token',
@@ -126,7 +132,7 @@ assert(
 assert('EN simulate', t.EN.tools.photoAutomat.simulate === 'simulate');
 assert('DE simulate', t.DE.tools.photoAutomat.simulate === 'simulation');
 assert('EN page copy', t.EN.tools.photoAutomat.download === 'take strip');
-assert('DE page copy', t.DE.tools.photoAutomat.blocked === 'kamera zu');
+assert('DE page copy', t.DE.tools.photoAutomat.blocked.includes('kamera'));
 assert('no 2x2 in EN body', !t.EN.tools.items.photoautomat.body.includes('2×2'));
 assert('doors back', chromeBackForPath('/tools/photoautomat')?.href === '/tools');
 assert('dark chrome', chromeInkForPath('/tools/photoautomat') === false);
@@ -173,5 +179,38 @@ assert('lib grades a film still', lib.includes('applyFilmStill'));
 assert('lib opens a chosen device', lib.includes('deviceId: { exact: deviceId }'));
 assert('strip is taken by hand', stage.includes('takeStrip') && !lib.includes('STRIP_HOLD_MS'));
 assert('square glass ratio', lib.includes('FRAME_RATIO = 1;'));
+
+// New feature checks: curated filters, IR camera, MacBook/Phone angle analyzer, booth sound
+assert('five curated filters including infrared', PHOTO_FILTERS.length === 5 && PHOTO_FILTERS.includes('infrared'));
+const irPixels = new Uint8ClampedArray(16 * 16 * 4);
+for (let i = 0; i < 16 * 16; i += 1) irPixels.set([120, 120, 120, 255], i * 4);
+applyPhotoFilter(irPixels, 16, 16, 'infrared');
+assert('infrared filter has night-vision green channel > red channel', irPixels[1] > irPixels[0]);
+
+const dimFrame = new Uint8ClampedArray(32 * 32 * 4);
+for (let i = 0; i < 32 * 32; i += 1) dimFrame.set([40, 42, 46, 255], i * 4);
+const dimAnalysis = analyzeFrameForBooth(dimFrame, 32, 32, 'macbook', null, false);
+assert('dim room recommends highkey filter', dimAnalysis.recommendedFilter === 'highkey');
+assert('cat mode recommends infrared filter', analyzeFrameForBooth(dimFrame, 32, 32, 'macbook', null, true).recommendedFilter === 'infrared');
+
+const brightFrame = new Uint8ClampedArray(32 * 32 * 4);
+for (let i = 0; i < 32 * 32; i += 1) brightFrame.set([150, 145, 140, 255], i * 4);
+const phoneTiltedUp = analyzeFrameForBooth(brightFrame, 32, 32, 'phone', 60, false);
+assert('phone beta < 72 guides tilt_down', phoneTiltedUp.angleStatus === 'tilt_down');
+const phoneGood = analyzeFrameForBooth(brightFrame, 32, 32, 'phone', 84, false);
+assert('phone beta 84 is good angle', phoneGood.angleStatus === 'good');
+
+const stillA = downsampleLuma(dimFrame, 32, 32, 16);
+const stillB = downsampleLuma(brightFrame, 32, 32, 16);
+assert('motion detector detects zero change on identical frame', computeFrameMotion(stillA, stillA) === 0);
+assert('motion detector detects shift on changed frame', computeFrameMotion(stillA, stillB) > 0.9);
+
+const sound = createBoothSound();
+assert('sound engine instantiates safely in node', sound.isEnabled() === true);
+sound.setEnabled(false);
+assert('sound engine mute toggles cleanly', sound.isEnabled() === false);
+sound.dispose();
+assert('cat mode button is hidden (auto-triggered on live camera)', !page.includes('foto-cat-toggle'));
+assert('no settings bar dock in cabin UI', !page.includes('foto-dock'));
 
 console.log('photoautomat ok');

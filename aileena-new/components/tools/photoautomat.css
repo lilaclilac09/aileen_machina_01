@@ -496,25 +496,186 @@
 }
 
 .foto-cat.is-on {
-  background: #e9d9c3;
-  border-color: #7a5a3a;
-  color: #4f3a26;
-  box-shadow: 0 0 0 2px rgba(122, 90, 58, 0.35), 0 3px 12px rgba(58, 44, 32, 0.3);
+  background: #14261a;
+  border-color: rgba(116, 232, 152, 0.72);
+  color: #a9f5be;
+  box-shadow: 0 0 0 2px rgba(74, 210, 120, 0.25), 0 3px 12px rgba(10, 28, 16, 0.45);
 }
 
 .foto-cat-watch {
   position: absolute;
-  top: 14px;
-  left: 14px;
-  z-index: 4;
-  padding: 5px 11px;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+  max-width: 58%;
+  padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(35, 30, 28, 0.62);
-  color: #f7f0e3;
-  font-size: 12px;
-  letter-spacing: 0.02em;
-  backdrop-filter: blur(2px);
+  border: 1px solid rgba(116, 232, 152, 0.35);
+  background: rgba(12, 24, 16, 0.8);
+  color: #b8f5c9;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  backdrop-filter: blur(4px);
   pointer-events: none;
 }
 .foto-cat-watch.is-live { animation: foto-cat-pulse 1.6s ease-in-out infinite; }
-@keyframes foto-cat-pulse { 0%,100% { opacity: 0.75; } 50% { opacity: 1; } }
+.foto-cat-watch.is-locked {
+  border-color: #74e898;
+  background: rgba(18, 48, 26, 0.92);
+  color: #e8ffef;
+}
+@keyframes foto-cat-pulse { 0%,100% { opacity: 0.78; } 50% { opacity: 1; } }
+
+.foto-top-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.foto-sound {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(239, 232, 220, 0.45);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.foto-sound.is-on {
+  color: rgba(239, 232, 220, 0.78);
+}
+
+/* Eye-line composition guide inside the mirror glass */
+.foto-guide-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.foto-eyeline {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 38%;
+  height: 1px;
+  border-top: 1px dashed rgba(247, 240, 227, 0.48);
+  transition: border-color 0.2s ease;
+}
+
+.foto-eyeline::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -5px;
+  width: 1px;
+  height: 9px;
+  background: rgba(247, 240, 227, 0.55);
+}
+
+.foto-guide-overlay.is-good .foto-eyeline {
+  border-top-color: rgba(132, 230, 168, 0.85);
+}
+
+.foto-guide-overlay.is-good .foto-eyeline::after {
+  background: rgba(132, 230, 168, 0.9);
+}
+
+/* Infrared night-vision camera HUD */
+.foto-glass.is-ir {
+  box-shadow: inset 0 0 0 1.5px rgba(116, 232, 152, 0.65), 0 0 14px rgba(58, 190, 104, 0.25);
+}
+
+.foto-ir-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 3px,
+    rgba(16, 48, 26, 0.14) 3px,
+    rgba(16, 48, 26, 0.14) 4px
+  );
+}
+
+.foto-ir-rec {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(8, 20, 12, 0.72);
+  color: #9bf5b6;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.52rem;
+  letter-spacing: 0.12em;
+}
+
+.foto-ir-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff5656;
+  animation: foto-cat-pulse 1s ease-in-out infinite;
+}
+
+.foto-ir-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(155, 245, 182, 0.35);
+  border-radius: 50%;
+}
+
+.foto-ir-box {
+  position: absolute;
+  border: 1.5px solid #74e898;
+  box-shadow: 0 0 10px rgba(116, 232, 152, 0.45);
+  transition: left 0.14s ease, top 0.14s ease, width 0.14s ease, height 0.14s ease;
+}
+
+.foto-ir-tag {
+  position: absolute;
+  left: -1px;
+  top: -16px;
+  padding: 1px 4px;
+  background: #74e898;
+  color: #0b1910;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.5rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+/* Minimal one-line angle whisper — shown only when angle needs adjustment */
+.foto-angle-whisper {
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: 54%;
+  z-index: 4;
+  margin: 0;
+  text-align: center;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.58rem;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  color: rgba(247, 240, 227, 0.9);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}

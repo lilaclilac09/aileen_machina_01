@@ -32,6 +32,7 @@ export default function PhotoautomatStage({
   onReady,
   onUnsupported,
   onEntered,
+  onCurtain,
   onSave,
   onAgain,
 }: {
@@ -42,6 +43,7 @@ export default function PhotoautomatStage({
   onReady: (stage: BoothStageHandle | null) => void;
   onUnsupported: () => void;
   onEntered: () => void;
+  onCurtain?: () => void;
   onSave: () => void;
   onAgain: () => void;
 }) {
@@ -137,7 +139,10 @@ export default function PhotoautomatStage({
               data-testid="foto-curtain"
               aria-pressed={state.curtain}
               disabled={developing}
-              onClick={() => stageRef.current?.toggleCurtain()}
+              onClick={() => {
+                onCurtain?.();
+                stageRef.current?.toggleCurtain();
+              }}
             >
               {labels.curtain}
             </button>
