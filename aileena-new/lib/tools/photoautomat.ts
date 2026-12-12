@@ -589,3 +589,99 @@ export function downloadCanvas(canvas: HTMLCanvasElement, filename: string): Pro
     }, 'image/png');
   });
 }
+
+export type CatJumpCameraStream = {
+  stream: MediaStream;
+  triggerJump: () => void;
+  reset: () => void;
+  isJumped: () => boolean;
+  dispose: () => void;
+};
+
+/**
+ * Synthetic PC-camera stream for testing Cat Mode without a physical cat.
+ * Starts on an empty desk (proving zero false triggers); once triggered, a cat
+ * springs onto the laptop camera frame and gently shifts across the four shots.
+ */
+export function createCatJumpCameraStream(
+  catImageUrl = '/tools/photoautomat/cat-sim.jpg',
+): CatJumpCameraStream {
+  const size = 480;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  const catImg = new Image();
+  catImg.crossOrigin = 'anonymous';
+  let catLoaded = false;
+  catImg.onload = () => {
+    catLoaded = true;
+  };
+  catImg.src = catImageUrl;
+
+  let jumped = false;
+  let jumpAt = 0;
+
+  const drawFrame = () => {
+    if (!ctx) return;
+    const now = performance.now();
+
+    // Empty desk / room backdrop behind a laptop camera (no cat-like shapes)
+    const wall = ctx.createLinearGradient(0, 0, 0, size);
+    wall.addColorStop(0, '#c8c0b4');
+    wall.addColorStop(0.7, '#9c9286');
+    wall.addColorStop(1, '#5d5349');
+    ctx.fillStyle = wall;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle sunlit window rectangle on the left
+    ctx.fillStyle = 'rgba(248, 244, 232, 0.32)';
+    ctx.fillRect(28, 36, 130, 190);
+
+    // Desk plane + subtle laptop edge at bottom
+    ctx.fillStyle = '#4a4139';
+    ctx.fillRect(0, size * 0.78, size, size * 0.22);
+    ctx.fillStyle = '#2d2d30';
+    ctx.fillRect(size * 0.14, size * 0.88, size * 0.72, size * 0.12);
+
+    if (jumped && catLoaded) {
+      const elapsed = Math.max(0, now - jumpAt);
+      const t = Math.min(1, elapsed / 420);
+      // Ease-out back curve so the cat visibly springs up onto the PC
+      const ease = 1 - Math.pow(1 - t, 3);
+      const swayX = t >= 1 ? Math.sin(elapsed / 520) * 14 : 0;
+      const bobY = t >= 1 ? Math.cos(elapsed / 680) * 6 : 0;
+      const drawW = size * 0.92;
+      const drawH = size * 0.92;
+      const x = (size - drawW) / 2 + swayX;
+      const y = size - ease * (drawH + size * 0.04) + bobY;
+      ctx.drawImage(catImg, x, y, drawW, drawH);
+    }
+  };
+
+  drawFrame();
+  const timer = window.setInterval(drawFrame, 50);
+  const stream = canvas.captureStream(20);
+
+  return {
+    stream,
+    triggerJump() {
+      if (!jumped) {
+        jumped = true;
+        jumpAt = performance.now();
+        drawFrame();
+      }
+    },
+    reset() {
+      jumped = false;
+      jumpAt = 0;
+      drawFrame();
+    },
+    isJumped: () => jumped,
+    dispose() {
+      window.clearInterval(timer);
+      stream.getTracks().forEach((track) => track.stop());
+    },
+  };
+}

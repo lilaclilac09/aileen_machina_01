@@ -19,6 +19,7 @@ import {
   attachCameraStream,
   captureFrame,
   composeSheet,
+  createCatJumpCameraStream,
   detectDeviceKind,
   downloadCanvas,
   listCameras,
@@ -26,6 +27,7 @@ import {
   simulationFrame,
   squareCrop,
   type CameraChoice,
+  type CatJumpCameraStream,
   type DeviceKind,
   type FrameAnalysis,
   type PhotoFilterId,
@@ -140,10 +142,15 @@ export default function PhotoautomatTool() {
   const [catState, setCatState] = useState<CatWatchState>('idle');
   const [catBox, setCatBox] = useState<CatBox | null>(null);
   const catModeRef = useRef(false);
+  const [catSim, setCatSim] = useState(false);
+  const [catSimJumped, setCatSimJumped] = useState(false);
+  const catSimRef = useRef<CatJumpCameraStream | null>(null);
   const allowRef = useRef<HTMLButtonElement>(null);
   const [cabinWall, setCabinWall] = useState('/tools/photoautomat/interior.jpg');
 
   const stopStream = useCallback(() => {
+    catSimRef.current?.dispose();
+    catSimRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -169,6 +176,11 @@ export default function PhotoautomatTool() {
     const engine = createBoothSound();
     soundRef.current = engine;
     liveRef.current = true;
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('catSim') === '1') {
+      setCatSim(true);
+      setStreet(false);
+      setPhase('idle');
+    }
     return () => {
       liveRef.current = false;
       stopStream();
@@ -292,6 +304,39 @@ export default function PhotoautomatTool() {
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
   }, [live]);
+
+  const openCatSimCamera = useCallback(async () => {
+    stopStream();
+    const sim = createCatJumpCameraStream('/tools/photoautomat/cat-sim.jpg');
+    catSimRef.current = sim;
+    streamRef.current = sim.stream;
+    setCatSimJumped(false);
+    const video = videoRef.current;
+    if (video) await attachCameraStream(video, sim.stream);
+    setLive(true);
+    setPhase('ready');
+  }, [stopStream]);
+
+  useEffect(() => {
+    if (!catSim || phase !== 'idle' || streamRef.current) return;
+    void openCatSimCamera();
+  }, [catSim, phase, openCatSimCamera]);
+
+  const triggerCatSimJump = useCallback(() => {
+    if (!catSimRef.current || catSimRef.current.isJumped()) return;
+    soundRef.current?.unlock();
+    catSimRef.current.triggerJump();
+    setCatSimJumped(true);
+  }, []);
+
+  useEffect(() => {
+    if (!catSim || !live || phase !== 'ready') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'c' || event.key === 'C') triggerCatSimJump();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [catSim, live, phase, triggerCatSimJump]);
 
   const openCamera = useCallback(async (deviceId?: string) => {
     soundRef.current?.unlock();
@@ -461,6 +506,7 @@ export default function PhotoautomatTool() {
               const [bx, by, bw, bh] = bestCat.bbox;
               if (!autoTriggeredIr) {
                 autoTriggeredIr = true;
+                catModeRef.current = true;
                 if (filterRef.current !== 'infrared') prevFilterRef.current = filterRef.current;
                 filterRef.current = 'infrared';
                 setFilter('infrared');
@@ -487,6 +533,7 @@ export default function PhotoautomatTool() {
               setCatBox(null);
               if (autoTriggeredIr) {
                 autoTriggeredIr = false;
+                catModeRef.current = false;
                 setCatMode(false);
                 setCatState('idle');
                 filterRef.current = prevFilterRef.current;
@@ -563,7 +610,9 @@ export default function PhotoautomatTool() {
     setLive(false);
     setAnalysis(null);
     setCatBox(null);
+    setCatSimJumped(false);
     if (catModeRef.current) {
+      catModeRef.current = false;
       setCatMode(false);
       setCatState('idle');
       filterRef.current = prevFilterRef.current;
@@ -627,6 +676,7 @@ export default function PhotoautomatTool() {
       data-live={live ? 'yes' : 'no'}
       data-filter={filter}
       data-cat-mode={catMode ? 'on' : 'off'}
+      data-cat-sim={catSim ? 'on' : 'off'}
     >
       <ScrollUnlock />
       <div className="foto-top">
@@ -813,6 +863,17 @@ export default function PhotoautomatTool() {
                 {tx.swipe}
               </button>
             </div>
+          ) : null}
+          {catSim && live && phase === 'ready' ? (
+            <button
+              type="button"
+              className="foto-cat-sim-btn"
+              data-testid="foto-cat-sim-jump"
+              disabled={catSimJumped}
+              onClick={triggerCatSimJump}
+            >
+              {catSimJumped ? tx.catSimJumped : tx.catSimJump}
+            </button>
           ) : null}
           {live && phase === 'ready' && !catMode && angleHint ? (
             <p className="foto-angle-whisper" data-testid="foto-angle-tip" role="status">
