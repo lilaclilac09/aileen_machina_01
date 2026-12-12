@@ -679,3 +679,29 @@
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
   pointer-events: none;
 }
+
+/* Test-only trigger rendered only when ?catSim=1 is active */
+.foto-cat-sim-btn {
+  position: absolute;
+  left: 50%;
+  top: 72%;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 7px 14px;
+  border: 1px solid rgba(116, 232, 152, 0.72);
+  border-radius: 999px;
+  background: rgba(10, 26, 16, 0.88);
+  color: #a9f5c0;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.foto-cat-sim-btn:disabled {
+  opacity: 0.75;
+  cursor: default;
+}

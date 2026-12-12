@@ -88,6 +88,7 @@
     "verify:photoautomat": "tsx scripts/verify-photoautomat.ts",
     "capture:photoautomat": "tsx scripts/capture-photoautomat.ts",
     "test:e2e:photoautomat": "playwright test e2e/photoautomat.spec.ts --config=playwright.config.ts",
+    "test:e2e:photoautomat:cat": "playwright test e2e/photoautomat-cat.spec.ts --config=playwright.config.ts",
     "verify:watch-shelf": "tsx scripts/verify-watch-shelf.ts",
     "capture:watch-shelf": "tsx scripts/capture-watch-shelf.ts",
     "verify:contact": "tsx scripts/verify-contact.ts",

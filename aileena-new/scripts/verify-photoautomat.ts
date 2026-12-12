@@ -212,5 +212,8 @@ assert('sound engine mute toggles cleanly', sound.isEnabled() === false);
 sound.dispose();
 assert('cat mode button is hidden (auto-triggered on live camera)', !page.includes('foto-cat-toggle'));
 assert('no settings bar dock in cabin UI', !page.includes('foto-dock'));
+assert('cat-sim asset exists', existsSync(join(root, 'public/tools/photoautomat/cat-sim.jpg')));
+assert('cat-sim stream helper exists', lib.includes('createCatJumpCameraStream'));
+assert('cat-sim query trigger is gated behind catSim', page.includes("get('catSim') === '1'") && page.includes('foto-cat-sim-jump'));
 
 console.log('photoautomat ok');
