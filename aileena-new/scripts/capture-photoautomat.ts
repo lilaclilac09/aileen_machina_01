@@ -51,7 +51,7 @@ async function main() {
   await page.getByTestId('tools-card-photoautomat').click();
   await page.waitForURL(/\/tools\/photoautomat/);
   await dismissConsole();
-  await page.waitForSelector('[data-testid="foto-stage"] canvas, [data-testid="foto-allow"]', { timeout: 30_000 });
+  await page.waitForSelector('[data-testid="foto-enter"]', { timeout: 30_000 });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(OUT, 'tools-photoautomat-street-390.png') });
   if (await page.getByTestId('foto-enter').isVisible()) {
@@ -83,7 +83,7 @@ async function main() {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.92, box.y + box.height / 2, { steps: 16 });
   await page.mouse.up();
-  await page.waitForSelector('[data-testid="foto-stage"][data-bath="fixer"]', { timeout: 60_000 }).catch(() => undefined);
+  await page.waitForSelector('[data-testid="foto-stage"][data-bath="fixer"], [data-testid="foto-print"]', { timeout: 60_000 });
   await page.screenshot({ path: join(OUT, 'tools-photoautomat-develop-390.png') });
   await page.waitForSelector('[data-testid="foto-take"], [data-testid="foto-print"]', { timeout: 90_000 });
   await page.waitForTimeout(1200);

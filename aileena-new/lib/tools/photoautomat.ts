@@ -50,8 +50,9 @@ export async function requestUserCamera(deviceId?: string): Promise<MediaStream>
   let last: unknown;
   for (const constraints of tries) {
     try {
-      return await withTimeout(navigator.mediaDevices.getUserMedia(constraints), 3500, 'camera timeout');
+      return await navigator.mediaDevices.getUserMedia(constraints);
     } catch (err) {
+      if (!(err instanceof DOMException) || err.name !== 'OverconstrainedError') throw err;
       last = err;
     }
   }
@@ -79,17 +80,7 @@ export async function attachCameraStream(
   video.autoplay = true;
   video.playsInline = true;
   video.srcObject = stream;
-  try {
-    await video.play();
-  } catch {
-    await new Promise<void>((resolve) => {
-      const kick = () => {
-        void video.play().finally(() => resolve());
-      };
-      video.addEventListener('loadedmetadata', kick, { once: true });
-      window.setTimeout(() => resolve(), 900);
-    });
-  }
+  await withTimeout(video.play(), 8000, 'camera playback timeout');
 }
 
 export function analogLuma(r: number, g: number, b: number): number {
@@ -123,8 +114,8 @@ function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
-export type PhotoFilterId = 'bw' | 'warm' | 'soft' | 'highkey' | 'infrared';
-export const PHOTO_FILTERS: readonly PhotoFilterId[] = ['bw', 'warm', 'soft', 'highkey', 'infrared'] as const;
+export const PHOTO_FILTERS = ['bw', 'warm', 'soft', 'highkey', 'infrared', 'y2k'] as const;
+export type PhotoFilterId = (typeof PHOTO_FILTERS)[number];
 
 export type DeviceKind = 'macbook' | 'phone';
 
@@ -242,8 +233,8 @@ export function analyzeFrameForBooth(
   let recommendedFilter: PhotoFilterId = 'bw';
   let filterReason: FrameAnalysis['filterReason'] = 'crisp';
   if (catMode) {
-    recommendedFilter = 'infrared';
-    filterReason = 'ir';
+    recommendedFilter = 'bw';
+    filterReason = 'crisp';
   } else if (meanLuma < 88) {
     recommendedFilter = 'highkey';
     filterReason = 'dim';
@@ -335,6 +326,23 @@ export function applyPhotoFilter(
 ): void {
   if (filter === 'bw') {
     applyFilmStill(data, width, height);
+    return;
+  }
+  if (filter === 'y2k') {
+    const source = data.slice();
+    const fringe = Math.max(1, Math.round(width / 320));
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        const r = source[i - 4 * Math.min(x, fringe)];
+        const g = source[i + 1];
+        const b = source[i + 2 + 4 * Math.min(width - 1 - x, fringe)];
+        const flash = (1 - Math.hypot(x / width - 0.5, y / height - 0.45)) * 36;
+        data[i] = r * 1.1 + flash + 20;
+        data[i + 1] = g * 1.03 + flash - 6;
+        data[i + 2] = b * 1.05 + flash + 36;
+      }
+    }
     return;
   }
   const cx = width / 2;
@@ -479,11 +487,17 @@ export function paintSimulationPixels(
   }
 }
 
-/** Captures a square still from the live camera and applies the selected booth filter. */
-export function captureFrame(video: HTMLVideoElement, filter: PhotoFilterId = 'bw'): HTMLCanvasElement {
-  const vw = Math.max(1, video.videoWidth || 720);
-  const vh = Math.max(1, video.videoHeight || 720);
-  const crop = squareCrop(vw, vh);
+export type CameraSource = HTMLVideoElement | HTMLCanvasElement;
+
+export function cameraCrop(source: CameraSource) {
+  return source instanceof HTMLCanvasElement
+    ? squareCrop(source.width, source.height)
+    : squareCrop(source.videoWidth, source.videoHeight);
+}
+
+/** Keep a local ungraded still so a new strip filter never stacks on the old one. */
+export function captureFrame(video: CameraSource): HTMLCanvasElement {
+  const crop = cameraCrop(video);
   const scale = Math.min(1, MAX_FRAME / crop.sw);
   const cw = Math.max(1, Math.round(crop.sw * scale));
   const ch = Math.max(1, Math.round(crop.sh * scale));
@@ -497,9 +511,6 @@ export function captureFrame(video: HTMLVideoElement, filter: PhotoFilterId = 'b
   ctx.scale(-1, 1);
   ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, cw, ch);
   ctx.restore();
-  const image = ctx.getImageData(0, 0, cw, ch);
-  applyPhotoFilter(image.data, cw, ch, filter);
-  ctx.putImageData(image, 0, 0);
   return canvas;
 }
 
@@ -508,7 +519,7 @@ export function simulationFrame(
   shot: number,
   sway = 0,
   size = 720,
-  filter: PhotoFilterId = 'bw',
+  filter: PhotoFilterId | null = 'bw',
 ): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   const width = size;
@@ -519,9 +530,112 @@ export function simulationFrame(
   if (!ctx) return canvas;
   const image = ctx.createImageData(width, height);
   paintSimulationPixels(image.data, width, height, shot, sway);
-  applyPhotoFilter(image.data, width, height, filter);
+  if (filter) applyPhotoFilter(image.data, width, height, filter);
   ctx.putImageData(image, 0, 0);
+  if (filter === 'y2k') paintPurikura(ctx, false);
   return canvas;
+}
+
+/** Fixed booth mask: use the same mirrored viewfinder coordinates on paper. */
+export function paintPurikura(ctx: CanvasRenderingContext2D, cat: boolean) {
+  const { width, height } = ctx.canvas;
+  ctx.save();
+  ctx.scale(width / 500, height / 500);
+  ctx.globalAlpha = 0.18;
+  ctx.globalCompositeOperation = 'screen';
+  ctx.filter = 'blur(5px)';
+  ctx.drawImage(ctx.canvas, 0, 0, 500, 500);
+  ctx.restore();
+
+  ctx.save();
+  ctx.scale(width / 500, height / 500);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  function jewel(x: number, y: number, radius: number, heart = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(radius, radius);
+    const shape = new Path2D(heart
+      ? 'M0 1 C-2.1 -.4 -.6 -1.6 0 -.6 C.6 -1.6 2.1 -.4 0 1'
+      : 'M0 -1 Q.1 -.1 .8 0 Q.1 .1 0 1 Q-.1 .1 -.8 0 Q-.1 -.1 0 -1');
+    const shine = ctx.createLinearGradient(0, -1, 0, 1);
+    shine.addColorStop(0, '#fff');
+    shine.addColorStop(0.45, '#ff4fac');
+    shine.addColorStop(1, '#ab1581');
+    ctx.strokeStyle = heart ? '#fff' : '#e455ae';
+    ctx.lineWidth = 0.16;
+    ctx.stroke(shape);
+    ctx.fillStyle = heart ? shine : '#fff';
+    ctx.fill(shape);
+    ctx.restore();
+  }
+  jewel(54, 156, 34);
+  jewel(78, 119, 14);
+  jewel(450, 311, 36);
+  jewel(414, 337, 15);
+  jewel(61, 423, 39, true);
+  jewel(109, 456, 20, true);
+  jewel(443, 76, 24, true);
+
+  ctx.translate(250, cat ? 211 : 285);
+  if (cat) ctx.scale(0.78, 0.78);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.save();
+    ctx.translate(135, cat ? -175 : -203);
+    ctx.rotate(0.48);
+    const rim = ctx.createLinearGradient(-70, -20, 65, 45);
+    rim.addColorStop(0, '#fff9fc');
+    rim.addColorStop(0.42, '#ba82b6');
+    rim.addColorStop(0.7, '#f8cde2');
+    rim.addColorStop(1, '#fff');
+    ctx.fillStyle = rim;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 65, 73, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const ear = ctx.createRadialGradient(5, 39, 0, 6, 12, 65);
+    ear.addColorStop(0, '#fff3fa');
+    ear.addColorStop(0.7, '#ffb4d6');
+    ear.addColorStop(1, '#d66c9e');
+    ctx.fillStyle = ear;
+    ctx.beginPath();
+    ctx.ellipse(5, 12, 46, 57, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fff6fe';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+    jewel(168, cat ? -217 : -245, 12);
+    const blush = ctx.createRadialGradient(89, 0, 0, 89, 0, 58);
+    blush.addColorStop(0, '#ff5a9a99');
+    blush.addColorStop(1, '#ff73bc00');
+    ctx.fillStyle = blush;
+    ctx.fillRect(30, -58, 118, 116);
+    ctx.strokeStyle = '#fffc';
+    ctx.lineWidth = 3;
+    for (const dy of [-1, 0, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(66, dy * 9);
+      ctx.quadraticCurveTo(106, dy * 22 - 7, 142, dy * 34);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  jewel(0, 0, 17, true);
+  ctx.restore();
+}
+
+export function printFrame(raw: HTMLCanvasElement, filter: PhotoFilterId, cat: boolean) {
+  const frame = document.createElement('canvas');
+  frame.width = raw.width;
+  frame.height = raw.height;
+  const ctx = frame.getContext('2d')!;
+  ctx.drawImage(raw, 0, 0);
+  const image = ctx.getImageData(0, 0, frame.width, frame.height);
+  applyPhotoFilter(image.data, frame.width, frame.height, filter);
+  ctx.putImageData(image, 0, 0);
+  if (filter === 'y2k') paintPurikura(ctx, cat);
+  return frame;
 }
 
 function coverDraw(
@@ -540,14 +654,21 @@ function coverDraw(
   ctx.drawImage(source, 0, 0, sw, sh, dx + (dw - tw) / 2, dy + (dh - th) / 2, tw, th);
 }
 
-export function composeSheet(frames: HTMLCanvasElement[]): HTMLCanvasElement {
+export function composeSheet(frames: HTMLCanvasElement[], filter: PhotoFilterId = 'bw'): HTMLCanvasElement {
   const { width, height } = stripSize();
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
-  ctx.fillStyle = '#f5f4f0';
+  if (filter === 'y2k') {
+    const foil = ctx.createLinearGradient(0, 0, width, height);
+    ['#ff83c9', '#ffdef1', '#cdbaff', '#ff93cc', '#fff0fa'].forEach((color, index) =>
+      foil.addColorStop(index / 4, color));
+    ctx.fillStyle = foil;
+  } else {
+    ctx.fillStyle = '#f5f4f0';
+  }
   ctx.fillRect(0, 0, width, height);
   const cells = stripCells();
   frames.slice(0, SHOT_COUNT).forEach((frame, i) => {
@@ -565,7 +686,166 @@ export function composeSheet(frames: HTMLCanvasElement[]): HTMLCanvasElement {
   });
   ctx.fillStyle = 'rgba(30, 30, 30, 0.42)';
   ctx.font = '22px "Courier New", ui-monospace, monospace';
-  ctx.fillText('PHOTOAUTOMAT  ·  BERLIN', STRIP_MARGIN, height - 22);
+  if (filter === 'y2k') {
+    ctx.fillStyle = '#9c195f';
+    ctx.font = 'italic bold 32px Georgia, serif';
+    ctx.fillText('Photoautomat  /  Y2K', STRIP_MARGIN, height - 28);
+    ctx.font = 'bold 23px monospace';
+    ctx.fillText('BERLIN  2000', width - 205, height - 28);
+  } else {
+    ctx.fillText('PHOTOAUTOMAT  ·  BERLIN', STRIP_MARGIN, height - 22);
+  }
+  return canvas;
+}
+
+export type PrintFormat = 'strip' | 'lenticular' | 'double';
+
+/** Maps normalized tilt (-1..1) to an active frame index (0..frameCount-1) for lenticular flip cards. */
+export function lenticularFrameIndex(tilt: number, frameCount: number): number {
+  if (frameCount <= 1) return 0;
+  const clamped = Math.max(-1, Math.min(1, tilt));
+  const norm = (clamped + 1) / 2;
+  return Math.min(frameCount - 1, Math.floor(norm * frameCount));
+}
+
+/**
+ * Analog double-exposure blend in pixel space: combines two captured frames using
+ * a film-emulsion screen blend with a subtle offset ghost layer so both poses
+ * read clearly in high-contrast B/W without blowing out highlights.
+ */
+export function blendDoubleExposurePixels(
+  base: Uint8ClampedArray,
+  ghost: Uint8ClampedArray,
+  out: Uint8ClampedArray,
+  width: number,
+  height: number,
+  shiftX = 18,
+  shiftY = -10,
+): void {
+  for (let y = 0; y < height; y += 1) {
+    const gy = Math.max(0, Math.min(height - 1, y - shiftY));
+    for (let x = 0; x < width; x += 1) {
+      const gx = Math.max(0, Math.min(width - 1, x - shiftX));
+      const i = (y * width + x) * 4;
+      const gi = (gy * width + gx) * 4;
+      for (let c = 0; c < 3; c += 1) {
+        const a = base[i + c] / 255;
+        const b = ghost[gi + c] / 255;
+        // Film screen blend (additive light) mixed with balanced 52/48 average so shadows stay deep
+        const screened = 1 - (1 - a * 0.88) * (1 - b * 0.82);
+        const averaged = a * 0.54 + b * 0.46;
+        const mixed = screened * 0.55 + averaged * 0.45;
+        // Mild S-curve for crisp analog print contrast
+        const contrasted = mixed < 0.5
+          ? 2 * mixed * mixed
+          : 1 - Math.pow(-2 * mixed + 2, 2) / 2;
+        out[i + c] = clampByte(Math.round((mixed * 0.65 + contrasted * 0.35) * 255));
+      }
+      out[i + 3] = 255;
+    }
+  }
+}
+
+/** Composes a single square analog double-exposure print card from the first and last captured frames. */
+export function composeDoubleExposure(frames: HTMLCanvasElement[]): HTMLCanvasElement {
+  const cardW = 760;
+  const cardH = 920;
+  const pad = 42;
+  const photoSize = cardW - pad * 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = cardW;
+  canvas.height = cardH;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return canvas;
+
+  ctx.fillStyle = '#f5f4f0';
+  ctx.fillRect(0, 0, cardW, cardH);
+
+  const first = frames[0];
+  const second = frames[frames.length - 1] ?? first;
+  if (first && second) {
+    const aCanvas = document.createElement('canvas');
+    aCanvas.width = photoSize;
+    aCanvas.height = photoSize;
+    const aCtx = aCanvas.getContext('2d', { willReadFrequently: true });
+
+    const bCanvas = document.createElement('canvas');
+    bCanvas.width = photoSize;
+    bCanvas.height = photoSize;
+    const bCtx = bCanvas.getContext('2d', { willReadFrequently: true });
+
+    if (aCtx && bCtx) {
+      coverDraw(aCtx, first, 0, 0, photoSize, photoSize, first.width, first.height);
+      // Slight scale + offset on second exposure so two similar frames still create a visible dreamy echo
+      bCtx.save();
+      bCtx.translate(photoSize / 2, photoSize / 2);
+      bCtx.scale(1.045, 1.045);
+      bCtx.translate(-photoSize / 2, -photoSize / 2);
+      coverDraw(bCtx, second, 0, 0, photoSize, photoSize, second.width, second.height);
+      bCtx.restore();
+
+      const aData = aCtx.getImageData(0, 0, photoSize, photoSize).data;
+      const bData = bCtx.getImageData(0, 0, photoSize, photoSize).data;
+      const outImg = aCtx.createImageData(photoSize, photoSize);
+      blendDoubleExposurePixels(aData, bData, outImg.data, photoSize, photoSize, 18, -10);
+      aCtx.putImageData(outImg, 0, 0);
+      ctx.drawImage(aCanvas, pad, pad);
+    }
+  }
+
+  ctx.strokeStyle = 'rgba(30, 30, 30, 0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(pad + 0.5, pad + 0.5, photoSize - 1, photoSize - 1);
+
+  ctx.fillStyle = 'rgba(30, 30, 30, 0.48)';
+  ctx.font = '20px "Courier New", ui-monospace, monospace';
+  ctx.fillText('PHOTOAUTOMAT  ·  DOUBLE EXP', pad, cardH - 44);
+  return canvas;
+}
+
+/** Composes a printable vertical-rib interlaced lenticular card from captured frames. */
+export function composeLenticularSheet(frames: HTMLCanvasElement[], ribWidth = 4): HTMLCanvasElement {
+  const cardW = 760;
+  const cardH = 920;
+  const pad = 42;
+  const photoSize = cardW - pad * 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = cardW;
+  canvas.height = cardH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  ctx.fillStyle = '#f5f4f0';
+  ctx.fillRect(0, 0, cardW, cardH);
+
+  const usable = frames.slice(0, SHOT_COUNT);
+  if (usable.length > 0) {
+    const normalized = usable.map((frame) => {
+      const tmp = document.createElement('canvas');
+      tmp.width = photoSize;
+      tmp.height = photoSize;
+      const tCtx = tmp.getContext('2d');
+      if (tCtx) coverDraw(tCtx, frame, 0, 0, photoSize, photoSize, frame.width, frame.height);
+      return tmp;
+    });
+    const rib = Math.max(2, Math.round(ribWidth));
+    for (let x = 0; x < photoSize; x += rib) {
+      const idx = Math.floor(x / rib) % normalized.length;
+      const w = Math.min(rib, photoSize - x);
+      ctx.drawImage(normalized[idx], x, 0, w, photoSize, pad + x, pad, w, photoSize);
+      // Subtle lenticular ridge highlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fillRect(pad + x, pad, 1, photoSize);
+    }
+  }
+
+  ctx.strokeStyle = 'rgba(30, 30, 30, 0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(pad + 0.5, pad + 0.5, photoSize - 1, photoSize - 1);
+
+  ctx.fillStyle = 'rgba(30, 30, 30, 0.48)';
+  ctx.font = '20px "Courier New", ui-monospace, monospace';
+  ctx.fillText('PHOTOAUTOMAT  ·  LENTICULAR', pad, cardH - 44);
   return canvas;
 }
 
@@ -590,8 +870,8 @@ export function downloadCanvas(canvas: HTMLCanvasElement, filename: string): Pro
   });
 }
 
-export type CatJumpCameraStream = {
-  stream: MediaStream;
+export type CatJumpCamera = {
+  canvas: HTMLCanvasElement;
   triggerJump: () => void;
   reset: () => void;
   isJumped: () => boolean;
@@ -599,13 +879,13 @@ export type CatJumpCameraStream = {
 };
 
 /**
- * Synthetic PC-camera stream for testing Cat Mode without a physical cat.
+ * Read the synthetic camera directly: WebKit can leave captureStream() at zero videoWidth.
  * Starts on an empty desk (proving zero false triggers); once triggered, a cat
  * springs onto the laptop camera frame and gently shifts across the four shots.
  */
-export function createCatJumpCameraStream(
+export function createCatJumpCamera(
   catImageUrl = '/tools/photoautomat/cat-sim.jpg',
-): CatJumpCameraStream {
+): CatJumpCamera {
   const size = 480;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -662,10 +942,9 @@ export function createCatJumpCameraStream(
 
   drawFrame();
   const timer = window.setInterval(drawFrame, 50);
-  const stream = canvas.captureStream(20);
 
   return {
-    stream,
+    canvas,
     triggerJump() {
       if (!jumped) {
         jumped = true;
@@ -681,7 +960,6 @@ export function createCatJumpCameraStream(
     isJumped: () => jumped,
     dispose() {
       window.clearInterval(timer);
-      stream.getTracks().forEach((track) => track.stop());
     },
   };
 }

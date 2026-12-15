@@ -43,6 +43,7 @@ export type BoothStageState = {
 export type BoothStageOptions = {
   onState: (state: BoothStageState) => void;
   onEntered: () => void;
+  onFirstFrame: () => void;
 };
 
 export type BoothStageHandle = {
@@ -52,8 +53,13 @@ export type BoothStageHandle = {
   enter: () => void;
   /** Runs the strip through the baths in `wallMs`, then leaves it in the slot. */
   develop: (sheet: HTMLCanvasElement, wallMs: number) => Promise<void>;
+  updateStrip: (sheet: HTMLCanvasElement) => void;
   /** Lifts the strip out of the slot and holds it up to look at. */
   takeStrip: () => void;
+  /** Pins visitor-shared strips onto the exterior booth moodboard & display case. */
+  setMoodboardStrips: (strips: Array<{ id: string; imageDataUrl: string }>) => void;
+  /** Releases any held strip and glides the camera to the exterior booth moodboard. */
+  focusMoodboard: () => void;
   reset: () => void;
   dispose: () => void;
 };
@@ -337,13 +343,148 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
   const caseX = X0 + 0.06 + caseW / 2;
   const caseY = 1.52;
   slab(caseW + 0.04, caseH + 0.04, 0.03, caseX, caseY, Z1 + 0.015, enamel, null);
+  let posterTexture: THREE.CanvasTexture = texture(paintPoster(samples), true);
+  const posterMaterial = keep(new THREE.MeshStandardMaterial({ map: posterTexture, roughness: 0.7 }));
   add(
     new THREE.PlaneGeometry(caseW, caseH),
-    keep(new THREE.MeshStandardMaterial({ map: texture(paintPoster(samples), true), roughness: 0.7 })),
+    posterMaterial,
     caseX,
     caseY,
     Z1 + 0.0305,
   );
+  const moodboardGroup = new THREE.Group();
+  body.add(moodboardGroup);
+  const moodboardTrash: Array<{ dispose: () => void }> = [];
+  let moodboardVersion = 0;
+
+  const MOODBOARD_SLOTS: Array<{
+    x: number;
+    y: number;
+    z: number;
+    turn: number;
+    facing: 'front' | 'right';
+    width: number;
+  }> = [
+    { x: X0 + 0.16, y: 1.08, z: Z1 + 0.0025, turn: -0.06, facing: 'front', width: 0.064 },
+    { x: X0 + 0.27, y: 1.12, z: Z1 + 0.0028, turn: 0.04, facing: 'front', width: 0.064 },
+    { x: SLOT_X + 0.14, y: 1.14, z: Z1 + 0.0025, turn: 0.05, facing: 'front', width: 0.064 },
+    { x: SLOT_X + 0.25, y: 1.02, z: Z1 + 0.0028, turn: -0.05, facing: 'front', width: 0.064 },
+    { x: X0 + 0.21, y: 0.72, z: Z1 + 0.0025, turn: 0.03, facing: 'front', width: 0.062 },
+    { x: SLOT_X + 0.18, y: 0.68, z: Z1 + 0.0025, turn: -0.04, facing: 'front', width: 0.062 },
+    { x: X1 + 0.0025, y: 1.46, z: 0.16, turn: -0.04, facing: 'right', width: 0.072 },
+    { x: X1 + 0.0025, y: 1.42, z: -0.04, turn: 0.05, facing: 'right', width: 0.072 },
+  ];
+
+  function clearMoodboardSurface() {
+    while (moodboardGroup.children.length > 0) {
+      moodboardGroup.remove(moodboardGroup.children[0]);
+    }
+    while (moodboardTrash.length > 0) {
+      moodboardTrash.pop()?.dispose();
+    }
+  }
+
+  function makePinnedStripCanvas(image: HTMLImageElement): HTMLCanvasElement {
+    const w = 160;
+    const h = Math.round(w * stripRatio);
+    const padTop = 18;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h + padTop;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return canvas;
+    ctx.fillStyle = '#f5f4f0';
+    ctx.fillRect(0, padTop, w, h);
+    ctx.drawImage(image, 4, padTop + 4, w - 8, h - 8);
+    ctx.strokeStyle = 'rgba(20, 20, 20, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, padTop + 1, w - 2, h - 2);
+    // Translucent masking-tape tab pinning the strip to the steel booth wall
+    ctx.fillStyle = 'rgba(235, 224, 198, 0.88)';
+    ctx.fillRect(w * 0.28, 2, w * 0.44, 24);
+    ctx.strokeStyle = 'rgba(110, 96, 74, 0.24)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(w * 0.28, 2, w * 0.44, 24);
+    return canvas;
+  }
+
+  function setMoodboardStrips(strips: Array<{ id: string; imageDataUrl: string }>) {
+    moodboardVersion += 1;
+    const version = moodboardVersion;
+    const limited = strips.slice(0, MOODBOARD_SLOTS.length);
+    if (limited.length === 0) {
+      clearMoodboardSurface();
+      const nextPoster = new THREE.CanvasTexture(paintPoster(samples));
+      nextPoster.colorSpace = THREE.SRGBColorSpace;
+      nextPoster.anisotropy = maxAniso;
+      posterMaterial.map = nextPoster;
+      posterMaterial.needsUpdate = true;
+      posterTexture.dispose();
+      posterTexture = nextPoster;
+      wake();
+      return;
+    }
+    void Promise.all(
+      limited.map(
+        (item) =>
+          new Promise<HTMLImageElement | null>((resolve) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => resolve(null);
+            img.src = item.imageDataUrl;
+          }),
+      ),
+    ).then((loaded) => {
+      if (version !== moodboardVersion) return;
+      const valid = loaded.filter((img): img is HTMLImageElement => Boolean(img && img.naturalWidth > 0));
+      clearMoodboardSurface();
+      const posterCanvases: HTMLCanvasElement[] = [];
+      valid.forEach((img, index) => {
+        const slot = MOODBOARD_SLOTS[index];
+        if (!slot) return;
+        const pinnedCanvas = makePinnedStripCanvas(img);
+        if (posterCanvases.length < 3) {
+          const cleanCanvas = document.createElement('canvas');
+          cleanCanvas.width = 180;
+          cleanCanvas.height = Math.round(180 * stripRatio);
+          const cleanCtx = cleanCanvas.getContext('2d');
+          if (cleanCtx) cleanCtx.drawImage(img, 0, 0, cleanCanvas.width, cleanCanvas.height);
+          posterCanvases.push(cleanCanvas);
+        }
+        const map = new THREE.CanvasTexture(pinnedCanvas);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = maxAniso;
+        const mat = new THREE.MeshStandardMaterial({
+          map,
+          transparent: true,
+          alphaTest: 0.02,
+          roughness: 0.72,
+          metalness: 0,
+          polygonOffset: true,
+          polygonOffsetFactor: -10,
+          polygonOffsetUnits: -10,
+        });
+        const geo = new THREE.PlaneGeometry(slot.width, (slot.width * pinnedCanvas.height) / pinnedCanvas.width);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(slot.x, slot.y, slot.z);
+        mesh.rotation.order = 'YXZ';
+        mesh.rotation.y = slot.facing === 'front' ? 0 : Math.PI / 2;
+        mesh.rotation.z = slot.turn;
+        mesh.receiveShadow = true;
+        moodboardGroup.add(mesh);
+        moodboardTrash.push(map, mat, geo);
+      });
+      const mergedPoster = [...posterCanvases, ...samples].slice(0, 3);
+      const nextPoster = new THREE.CanvasTexture(paintPoster(mergedPoster));
+      nextPoster.colorSpace = THREE.SRGBColorSpace;
+      nextPoster.anisotropy = maxAniso;
+      posterMaterial.map = nextPoster;
+      posterMaterial.needsUpdate = true;
+      posterTexture.dispose();
+      posterTexture = nextPoster;
+      wake();
+    });
+  }
   add(
     new THREE.PlaneGeometry(caseW, caseH),
     keep(
@@ -1028,7 +1169,11 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
     emit();
     lift = { t0: performance.now(), from: strip.position.clone() };
     looseLimits(true);
-    fly(vantage(HAND, new THREE.Vector3(0.12, 0.04, 1), 0.07, stripH * 1.5), HAND, 800);
+    // Leave room below the held print for filters, sharing and save controls.
+    const visible = Math.max(0.32, Math.min(2 / 3, 1 - 300 / height));
+    const focus = HAND.clone();
+    focus.y -= stripH * (0.5 - visible / 2 - 26 / height) / visible;
+    fly(vantage(focus, new THREE.Vector3(0.12, 0.04, 1), 0.07, stripH / visible), focus, 800);
   }
   function stepLift(now: number) {
     if (!lift) return false;
@@ -1252,6 +1397,7 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
   let frame = 0;
   let last = performance.now();
   let drew = false;
+  let firstFrame = true;
   const tick = (now: number) => {
     frame = requestAnimationFrame(tick);
     const gap = now - last;
@@ -1288,6 +1434,10 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
     if (!drew) return;
     if (lite) renderer.render(scene, camera);
     else composer.render(dt);
+    if (firstFrame) {
+      firstFrame = false;
+      options.onFirstFrame();
+    }
   };
   frame = requestAnimationFrame(tick);
 
@@ -1328,6 +1478,23 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
       });
     },
     takeStrip,
+    updateStrip(sheet) {
+      if (!stripTexture) return;
+      stripTexture.image = sheet;
+      stripTexture.needsUpdate = true;
+      wake();
+    },
+    setMoodboardStrips,
+    focusMoodboard() {
+      clearStrip();
+      stopSpin();
+      inside = false;
+      setXray(false);
+      const target = new THREE.Vector3(X0 + 0.44, 1.24, Z1);
+      fly(vantage(target, new THREE.Vector3(-0.08, 0.06, 1), 1.15, 1.2), target, 720);
+      emit();
+      wake();
+    },
     reset() {
       clearStrip();
       stopSpin();
@@ -1352,6 +1519,8 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
       listen.forEach(([type, handler]) => view.removeEventListener(type, handler as EventListener, true));
       controls.dispose();
       clearStrip();
+      clearMoodboardSurface();
+      posterTexture.dispose();
       trash.forEach((item) => item.dispose());
       rings.dispose();
       composer.dispose();

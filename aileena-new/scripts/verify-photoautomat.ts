@@ -9,8 +9,10 @@ import {
   analyzeFrameForBooth,
   applyFilmStill,
   applyPhotoFilter,
+  blendDoubleExposurePixels,
   computeFrameMotion,
   downsampleLuma,
+  lenticularFrameIndex,
   paintSimulationPixels,
   PHOTO_FILTERS,
   stripCells,
@@ -24,8 +26,11 @@ import {
   SHOT_CLOCK_SPEED,
   DEVELOP_WALL_MS,
 } from '../lib/tools/photoautomat';
-import { createBoothSound } from '../lib/tools/photoautomatSound';
 import { BOOTH, bathAt, clockLabel, flashTimesMs } from '../lib/tools/photoautomatData';
+import {
+  isValidStripDataUrl,
+  normalizeMoodboardStrips,
+} from '../lib/tools/photoautomatMoodboard';
 import { getToolBySlug } from '../lib/tools/registry';
 import { t } from '../lib/translations';
 import { chromeBackForPath, chromeInkForPath } from '../lib/doorsNav';
@@ -166,7 +171,9 @@ assert('tanks come from the bath list', stage.includes('BOOTH.baths.forEach'));
 const paint = readFileSync(join(root, 'lib/tools/photoautomatPaint.ts'), 'utf8');
 assert('header is not the red wordmark', /fillStyle = '#0e4f4f';[\s\S]{0,400}PHOTOAUTOMAT/.test(paint));
 assert('red cabin bakes in graffiti', /paintRedWall[\s\S]*paintGraffiti/.test(paint));
-assert('sit-down cabin is painted', paint.includes('paintCabinInterior') && page.includes('paintCabinInterior'));
+for (const view of ['street', 'curtain', 'xray', 'cabin']) {
+  assert(`pre-rendered ${view}`, existsSync(join(root, `public/tools/photoautomat/${view}.webp`)));
+}
 assert('interior walls carry many tags', /paintGraffiti\([^)]*, 4[0-9]\)/.test(stage) || /CABIN_INKS, 40/.test(stage));
 assert('stage loads no photographs', !/\.(jpg|jpeg|png|webp)/.test(stage + paint));
 assert('EN and DE stage copy match', Object.keys(t.EN.tools.photoAutomat).join() === Object.keys(t.DE.tools.photoAutomat).join());
@@ -181,7 +188,10 @@ assert('strip is taken by hand', stage.includes('takeStrip') && !lib.includes('S
 assert('square glass ratio', lib.includes('FRAME_RATIO = 1;'));
 
 // New feature checks: curated filters, IR camera, MacBook/Phone angle analyzer, booth sound
-assert('five curated filters including infrared', PHOTO_FILTERS.length === 5 && PHOTO_FILTERS.includes('infrared'));
+assert('six filters including infrared and Y2K', PHOTO_FILTERS.length === 6 && PHOTO_FILTERS.includes('infrared') && PHOTO_FILTERS.includes('y2k'));
+const flash = new Uint8ClampedArray([110, 110, 110, 255]);
+applyPhotoFilter(flash, 1, 1, 'y2k');
+assert('Y2K lifts midtones with lavender flash', flash[2] > flash[0] && flash[0] > flash[1] && flash[1] > 110 && flash[3] === 255);
 const irPixels = new Uint8ClampedArray(16 * 16 * 4);
 for (let i = 0; i < 16 * 16; i += 1) irPixels.set([120, 120, 120, 255], i * 4);
 applyPhotoFilter(irPixels, 16, 16, 'infrared');
@@ -191,7 +201,7 @@ const dimFrame = new Uint8ClampedArray(32 * 32 * 4);
 for (let i = 0; i < 32 * 32; i += 1) dimFrame.set([40, 42, 46, 255], i * 4);
 const dimAnalysis = analyzeFrameForBooth(dimFrame, 32, 32, 'macbook', null, false);
 assert('dim room recommends highkey filter', dimAnalysis.recommendedFilter === 'highkey');
-assert('cat mode recommends infrared filter', analyzeFrameForBooth(dimFrame, 32, 32, 'macbook', null, true).recommendedFilter === 'infrared');
+assert('cat mode recommends B&W filter', analyzeFrameForBooth(dimFrame, 32, 32, 'macbook', null, true).recommendedFilter === 'bw');
 
 const brightFrame = new Uint8ClampedArray(32 * 32 * 4);
 for (let i = 0; i < 32 * 32; i += 1) brightFrame.set([150, 145, 140, 255], i * 4);
@@ -205,15 +215,41 @@ const stillB = downsampleLuma(brightFrame, 32, 32, 16);
 assert('motion detector detects zero change on identical frame', computeFrameMotion(stillA, stillA) === 0);
 assert('motion detector detects shift on changed frame', computeFrameMotion(stillA, stillB) > 0.9);
 
-const sound = createBoothSound();
-assert('sound engine instantiates safely in node', sound.isEnabled() === true);
-sound.setEnabled(false);
-assert('sound engine mute toggles cleanly', sound.isEnabled() === false);
-sound.dispose();
-assert('cat mode button is hidden (auto-triggered on live camera)', !page.includes('foto-cat-toggle'));
+assert('optional Apple Music player', page.includes('embed.music.apple.com') && page.includes('musicOpen &&'));
+assert('cat auto and strip filters are selectable', page.includes('foto-cat-toggle') && page.includes('foto-filters'));
 assert('no settings bar dock in cabin UI', !page.includes('foto-dock'));
 assert('cat-sim asset exists', existsSync(join(root, 'public/tools/photoautomat/cat-sim.jpg')));
-assert('cat-sim stream helper exists', lib.includes('createCatJumpCameraStream'));
+assert('cat-sim camera helper exists', lib.includes('createCatJumpCamera'));
 assert('cat-sim query trigger is gated behind catSim', page.includes("get('catSim') === '1'") && page.includes('foto-cat-sim-jump'));
+assert('moodboard api route exists', existsSync(join(root, 'app/api/tools/photoautomat/moodboard/route.ts')));
+assert('stage renders moodboard strips on booth surface', stage.includes('setMoodboardStrips') && stage.includes('focusMoodboard'));
+const share = readFileSync(join(root, 'components/tools/PhotoautomatShare.tsx'), 'utf8');
+assert('public pin needs confirmation', share.includes('foto-confirm-pin') && share.includes('foto-moodboard-private'));
+assert('share exports a PNG to the native share sheet', share.includes('navigator.share({ files: [file] })'));
+assert('moodboard rejects non-image data urls', !isValidStripDataUrl('https://example.com/x.png') && !isValidStripDataUrl('data:text/plain;base64,abc'));
+const sampleDataUrl = `data:image/jpeg;base64,${'A'.repeat(120)}`;
+assert('moodboard accepts valid jpeg data url', isValidStripDataUrl(sampleDataUrl));
+const normalized = normalizeMoodboardStrips([
+  { id: 's1', imageDataUrl: sampleDataUrl, mode: 'cat', createdAt: '2026-12-12T00:00:00.000Z' },
+  { id: 's1', imageDataUrl: sampleDataUrl, mode: 'cat' },
+  { id: 'bad', imageDataUrl: 'not-valid', mode: 'booth' },
+]);
+assert('moodboard deduplicates and filters invalid strips', normalized.length === 1 && normalized[0].mode === 'cat');
+assert('lenticular tilt maps left/mid/right to distinct frames',
+  lenticularFrameIndex(-0.9, 4) === 0 &&
+  lenticularFrameIndex(0.0, 4) === 2 &&
+  lenticularFrameIndex(0.95, 4) === 3);
+const deA = new Uint8ClampedArray(16 * 16 * 4);
+const deB = new Uint8ClampedArray(16 * 16 * 4);
+const deOut = new Uint8ClampedArray(16 * 16 * 4);
+for (let i = 0; i < deA.length; i += 4) {
+  deA.set([40, 40, 40, 255], i);
+  deB.set([200, 200, 200, 255], i);
+}
+blendDoubleExposurePixels(deA, deB, deOut, 16, 16, 0, 0);
+assert('double exposure stays neutral B/W and lifts dark base with bright ghost',
+  deOut[0] === deOut[1] && deOut[1] === deOut[2] && deOut[0] > 120 && deOut[0] < 245);
+assert('print format switcher wires strip, lenticular, and double exposure',
+  page.includes('foto-mode-lenticular') && page.includes('foto-mode-double') && page.includes('foto-lenticular-card'));
 
 console.log('photoautomat ok');
