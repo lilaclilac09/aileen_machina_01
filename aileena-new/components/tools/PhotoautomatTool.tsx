@@ -1,7 +1,5 @@
 'use client';
 
-import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import ScrollUnlock from '../../app/blog/ScrollUnlock';
 import { useLanguage } from '../LanguageProvider';
@@ -18,27 +16,39 @@ import {
   applyPhotoFilter,
   attachCameraStream,
   captureFrame,
+  composeDoubleExposure,
+  composeLenticularSheet,
   composeSheet,
-  createCatJumpCameraStream,
+  createCatJumpCamera,
   detectDeviceKind,
   downloadCanvas,
+  lenticularFrameIndex,
   listCameras,
+  paintPurikura,
+  printFrame,
   requestUserCamera,
   simulationFrame,
-  squareCrop,
+  cameraCrop,
   type CameraChoice,
-  type CatJumpCameraStream,
+  type CatJumpCamera,
   type DeviceKind,
   type FrameAnalysis,
   type PhotoFilterId,
+  type PrintFormat,
 } from '../../lib/tools/photoautomat';
 import { flashTimesMs } from '../../lib/tools/photoautomatData';
-import { paintCabinInterior } from '../../lib/tools/photoautomatPaint';
-import { createBoothSound, type BoothSoundEngine } from '../../lib/tools/photoautomatSound';
+import {
+  encodeStripForMoodboard,
+  fetchMoodboardStrips,
+  pinStripToMoodboard,
+  type MoodboardStrip,
+} from '../../lib/tools/photoautomatMoodboard';
 import type { BoothStageHandle } from '../../lib/tools/photoautomatStage';
+import PhotoautomatStage from './PhotoautomatStage';
+import StripJewels from './StripJewels';
+import { catSample, decorate, type Design } from '../../lib/tools/photoautomatGems';
+import PhotoautomatShare, { FileIcon, Ribbon, type PhotoExport } from './PhotoautomatShare';
 import './photoautomat.css';
-
-const PhotoautomatStage = dynamic(() => import('./PhotoautomatStage'), { ssr: false });
 
 type Phase = 'outside' | 'idle' | 'ready' | 'armed' | 'count' | 'flash' | 'develop' | 'print' | 'blocked';
 type CatWatchState = 'idle' | 'detected' | 'locked';
@@ -106,6 +116,12 @@ function VibrateSign() {
   );
 }
 
+type BoothSample = { design: Design; url: string };
+
+function boothSample(design: Design): BoothSample {
+  return { design, url: encodeStripForMoodboard(decorate(design), 192) };
+}
+
 export default function PhotoautomatTool() {
   const { language } = useLanguage();
   const tx = t[language].tools.photoAutomat;
@@ -119,10 +135,8 @@ export default function PhotoautomatTool() {
   const liveRef = useRef(true);
   const gradedOnce = useRef(false);
   const stageRef = useRef<BoothStageHandle | null>(null);
-  const soundRef = useRef<BoothSoundEngine | null>(null);
   const [cameras, setCameras] = useState<CameraChoice[]>([]);
   const [cameraId, setCameraId] = useState<string | null>(null);
-  const [street, setStreet] = useState(true);
   const [phase, setPhase] = useState<Phase>('outside');
   const [drag, setDrag] = useState(0);
   const [count, setCount] = useState<number | null>(null);
@@ -130,30 +144,69 @@ export default function PhotoautomatTool() {
   const [live, setLive] = useState(false);
   const [graded, setGraded] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
-  const [soundOn, setSoundOn] = useState(true);
-  const [filter, setFilter] = useState<PhotoFilterId>('bw');
-  const filterRef = useRef<PhotoFilterId>('bw');
-  const prevFilterRef = useRef<PhotoFilterId>('bw');
+  const [doubleUrl, setDoubleUrl] = useState<string | null>(null);
+  const [frameUrls, setFrameUrls] = useState<string[]>([]);
+  const [printFormat, setPrintFormat] = useState<PrintFormat>('strip');
+  const [lenticularTilt, setLenticularTilt] = useState(-0.65);
+  const lastDoubleRef = useRef<HTMLCanvasElement | null>(null);
+  const lastLenticularRef = useRef<HTMLCanvasElement | null>(null);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [choice, setChoice] = useState<'auto' | 'bw' | 'y2k'>('auto');
+  const [autoFilter, setAutoFilter] = useState<PhotoFilterId>('bw');
+  const [catAuto, setCatAuto] = useState(true);
   const [device, setDevice] = useState<DeviceKind>('macbook');
   const deviceRef = useRef<DeviceKind>('macbook');
   const betaRef = useRef<number | null>(null);
   const [analysis, setAnalysis] = useState<FrameAnalysis | null>(null);
   const [catMode, setCatMode] = useState(false);
+  const filter = choice === 'auto' ? (catMode ? 'bw' : autoFilter) : choice;
+  const filterRef = useRef<PhotoFilterId>(filter);
+  const runningRef = useRef(false);
   const [catState, setCatState] = useState<CatWatchState>('idle');
   const [catBox, setCatBox] = useState<CatBox | null>(null);
   const catModeRef = useRef(false);
   const [catSim, setCatSim] = useState(false);
   const [catSimJumped, setCatSimJumped] = useState(false);
-  const catSimRef = useRef<CatJumpCameraStream | null>(null);
+  const catSimRef = useRef<CatJumpCamera | null>(null);
+  const cameraRequest = useRef(0);
+  const [moodboardStrips, setMoodboardStrips] = useState<MoodboardStrip[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [sharing, setSharing] = useState<PhotoExport | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [pins, setPins] = useState<string[]>([]);
+  const printDialog = useRef<HTMLDialogElement>(null);
+  const printKey = `${printFormat}:${filter}`;
+  const pinned = pins.includes(printKey);
+  const lastSheetRef = useRef<HTMLCanvasElement | null>(null);
+  const printDesign = useRef<Design | null>(null);
+  const [editor, setEditor] = useState<Design | null>(null);
+  const [sample, setSample] = useState<BoothSample | null>(null);
+  const [display, setDisplay] = useState<BoothSample | null>(null);
+
+  useEffect(() => {
+    const cat = new Image();
+    cat.onload = () => {
+      setSample(boothSample(catSample(cat)));
+    };
+    cat.src = '/tools/photoautomat/cat-sim.jpg';
+    return () => { cat.onload = null; };
+  }, []);
+  const lastWasCatRef = useRef(false);
   const allowRef = useRef<HTMLButtonElement>(null);
-  const [cabinWall, setCabinWall] = useState('/tools/photoautomat/interior.jpg');
 
   const stopStream = useCallback(() => {
+    cameraRequest.current++;
     catSimRef.current?.dispose();
     catSimRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+  }, []);
+
+  const currentCamera = useCallback(() => {
+    if (catSimRef.current) return catSimRef.current.canvas;
+    const video = videoRef.current;
+    return video && video.readyState >= 2 && video.videoWidth > 0 ? video : null;
   }, []);
 
   const showFrame = useCallback((frame: HTMLCanvasElement) => {
@@ -173,19 +226,17 @@ export default function PhotoautomatTool() {
 
   useEffect(() => {
     setDevice(detectDeviceKind());
-    const engine = createBoothSound();
-    soundRef.current = engine;
     liveRef.current = true;
     if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('catSim') === '1') {
       setCatSim(true);
-      setStreet(false);
       setPhase('idle');
     }
+    void fetchMoodboardStrips().then((strips) => {
+      if (liveRef.current) setMoodboardStrips(strips);
+    });
     return () => {
       liveRef.current = false;
       stopStream();
-      engine.dispose();
-      soundRef.current = null;
     };
   }, [stopStream]);
 
@@ -216,26 +267,18 @@ export default function PhotoautomatTool() {
     return () => window.removeEventListener('deviceorientation', onOrient);
   }, [device]);
 
-  const onStreet = phase === 'outside' || phase === 'develop' || (street && phase === 'print');
+  const onStreet = phase === 'outside' || phase === 'develop' || (!sheetUrl && phase === 'print');
 
   useEffect(() => {
-    const engine = soundRef.current;
-    if (!engine) return;
-    engine.setEnabled(soundOn);
-    engine.setAmbience(!soundOn ? 'off' : onStreet ? 'street' : 'cabin');
-  }, [soundOn, onStreet]);
+    if (phase !== 'print' || onStreet) return;
+    const dialog = printDialog.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [phase, onStreet]);
 
   useEffect(() => {
     if (phase === 'idle' || phase === 'blocked') allowRef.current?.focus();
   }, [phase]);
-
-  useEffect(() => {
-    try {
-      setCabinWall(paintCabinInterior().toDataURL('image/jpeg', 0.9));
-    } catch {
-      /* keep the still */
-    }
-  }, []);
 
   useEffect(() => {
     if (!live) return;
@@ -247,10 +290,10 @@ export default function PhotoautomatTool() {
     const tick = (now: number) => {
       if (now - last > 48) {
         last = now;
-        const video = videoRef.current;
+        const video = currentCamera();
         const preview = previewRef.current;
-        if (video && preview && video.readyState >= 2 && video.videoWidth > 0) {
-          const crop = squareCrop(video.videoWidth, video.videoHeight);
+        if (video && preview) {
+          const crop = cameraCrop(video);
           const side = 320;
           if (preview.width !== side || preview.height !== side) {
             preview.width = side;
@@ -275,23 +318,21 @@ export default function PhotoautomatTool() {
                 catModeRef.current,
               );
               setAnalysis(next);
-              if (!catModeRef.current && next.recommendedFilter !== 'infrared') {
+              if (!runningRef.current && !catModeRef.current && next.recommendedFilter !== 'infrared') {
                 if (next.recommendedFilter === pendingFilter) {
                   pendingHits += 1;
                 } else {
                   pendingFilter = next.recommendedFilter;
                   pendingHits = 1;
                 }
-                if (pendingHits >= 2 && filterRef.current !== next.recommendedFilter) {
-                  filterRef.current = next.recommendedFilter;
-                  setFilter(next.recommendedFilter);
-                }
+                if (pendingHits >= 2) setAutoFilter(next.recommendedFilter);
               }
             }
             const activeFilter = filterRef.current;
             if (activeFilter === 'bw') applyFilmStill(image.data, side, side);
             else applyPhotoFilter(image.data, side, side, activeFilter);
             ctx.putImageData(image, 0, 0);
+            if (activeFilter === 'y2k') paintPurikura(ctx, catModeRef.current);
             if (!gradedOnce.current) {
               gradedOnce.current = true;
               setGraded(true);
@@ -303,28 +344,18 @@ export default function PhotoautomatTool() {
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
-  }, [live]);
-
-  const openCatSimCamera = useCallback(async () => {
-    stopStream();
-    const sim = createCatJumpCameraStream('/tools/photoautomat/cat-sim.jpg');
-    catSimRef.current = sim;
-    streamRef.current = sim.stream;
-    setCatSimJumped(false);
-    const video = videoRef.current;
-    if (video) await attachCameraStream(video, sim.stream);
-    setLive(true);
-    setPhase('ready');
-  }, [stopStream]);
+  }, [live, currentCamera]);
 
   useEffect(() => {
-    if (!catSim || phase !== 'idle' || streamRef.current) return;
-    void openCatSimCamera();
-  }, [catSim, phase, openCatSimCamera]);
+    if (!catSim || phase !== 'idle' || catSimRef.current) return;
+    catSimRef.current = createCatJumpCamera();
+    setCatSimJumped(false);
+    setLive(true);
+    setPhase('ready');
+  }, [catSim, phase]);
 
   const triggerCatSimJump = useCallback(() => {
     if (!catSimRef.current || catSimRef.current.isJumped()) return;
-    soundRef.current?.unlock();
     catSimRef.current.triggerJump();
     setCatSimJumped(true);
   }, []);
@@ -339,25 +370,34 @@ export default function PhotoautomatTool() {
   }, [catSim, live, phase, triggerCatSimJump]);
 
   const openCamera = useCallback(async (deviceId?: string) => {
-    soundRef.current?.unlock();
     if (streamRef.current && !deviceId) return streamRef.current;
+    const request = ++cameraRequest.current;
     try {
       const stream = await requestUserCamera(deviceId);
+      const video = videoRef.current;
+      if (request !== cameraRequest.current || !video) {
+        stream.getTracks().forEach((track) => track.stop());
+        return null;
+      }
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = stream;
-      const video = videoRef.current;
-      if (video) await attachCameraStream(video, stream);
+      await attachCameraStream(video, stream);
+      if (request !== cameraRequest.current) return null;
       setCameraId(stream.getVideoTracks()[0]?.getSettings().deviceId ?? deviceId ?? null);
-      setCameras(await listCameras());
       setLive(true);
       setPhase('ready');
+      void listCameras().catch(() => []).then((available) => {
+        if (request === cameraRequest.current) setCameras(available);
+      });
       return stream;
     } catch {
+      if (request !== cameraRequest.current) return null;
+      stopStream();
       setPhase('blocked');
       setLive(false);
       return null;
     }
-  }, []);
+  }, [stopStream]);
 
   /** Steps to the next camera the browser can see: phone back camera, USB webcam, capture card. */
   async function nextCamera() {
@@ -370,11 +410,26 @@ export default function PhotoautomatTool() {
     await openCamera();
   }
 
-  const runningRef = useRef(false);
+  const renderPrints = useCallback((grade: PhotoFilterId) => {
+    const frames = framesRef.current.map((raw) => printFrame(raw, grade, lastWasCatRef.current));
+    const design = { paper: composeSheet(frames, grade), gems: printDesign.current?.gems ?? [] };
+    printDesign.current = design;
+    const sheet = decorate(design);
+    lastSheetRef.current = sheet;
+    if (!stageRef.current) {
+      const doubleCard = composeDoubleExposure(frames);
+      lastDoubleRef.current = doubleCard;
+      lastLenticularRef.current = composeLenticularSheet(frames);
+      setFrameUrls(frames.map((frame) => frame.toDataURL('image/jpeg', 0.88)));
+      setDoubleUrl(doubleCard.toDataURL('image/jpeg', 0.92));
+      setSheetUrl(sheet.toDataURL('image/jpeg', 0.96));
+    }
+    return sheet;
+  }, []);
 
   const runSequence = useCallback(async (mode: 'camera' | 'simulate') => {
     if (runningRef.current) return;
-    const video = videoRef.current;
+    const video = currentCamera();
     if (mode === 'camera' && !video) return;
     runningRef.current = true;
     try {
@@ -391,71 +446,62 @@ export default function PhotoautomatTool() {
           if (!liveRef.current) return;
           setPhase('count');
           setCount(beat);
-          soundRef.current?.playTick(beat);
           if (mode === 'simulate') showFrame(simulationFrame(n, (beat - 2) * 0.35, 640, activeFilter));
         }
         await until(flashes[n]);
         if (!liveRef.current) return;
         setCount(null);
         setPhase('flash');
-        soundRef.current?.playFlash();
         await new Promise((r) => window.setTimeout(r, FLASH_MS));
         const frame =
           mode === 'simulate'
-            ? simulationFrame(n, 0, 720, activeFilter)
-            : captureFrame(video!, activeFilter);
+            ? simulationFrame(n, 0, 720, null)
+            : captureFrame(video!);
         framesRef.current.push(frame);
-        if (mode === 'simulate') showFrame(frame);
+        if (mode === 'simulate') showFrame(printFrame(frame, activeFilter, false));
         setShots(n + 1);
         setPhase('armed');
       }
       if (!liveRef.current) return;
-      const sheet = composeSheet(framesRef.current);
+      lastWasCatRef.current = catModeRef.current;
+      const sheet = renderPrints(activeFilter);
+      setPrintFormat('strip');
+      setLenticularTilt(-0.65);
       setLive(false);
       stopStream();
       const stage = stageRef.current;
       if (stage) {
         setPhase('develop');
-        soundRef.current?.playDevelop();
         await stage.develop(sheet, DEVELOP_WALL_MS);
       }
-      const blob = await new Promise<Blob | null>((resolve) => sheet.toBlob(resolve, 'image/png'));
-      if (!blob || !liveRef.current) return;
-      setSheetUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return URL.createObjectURL(blob);
-      });
-      soundRef.current?.playStripDrop();
+      if (!liveRef.current) return;
       setPhase('print');
     } finally {
       runningRef.current = false;
     }
-  }, [showFrame, stopStream]);
+  }, [showFrame, stopStream, renderPrints, currentCamera]);
 
   const startBooth = useCallback(async () => {
-    if (!streamRef.current) {
+    if (!currentCamera()) {
       setDrag(0);
       return;
     }
-    soundRef.current?.playSwipe();
     setDrag(1);
     setPhase('armed');
     await runSequence('camera');
-  }, [runSequence]);
+  }, [runSequence, currentCamera]);
 
   const startSimulation = useCallback(async () => {
-    soundRef.current?.unlock();
-    soundRef.current?.playSwipe();
+    stopStream();
     setPhase('armed');
     await runSequence('simulate');
-  }, [runSequence]);
+  }, [runSequence, stopStream]);
 
-  // Hidden auto-triggered IR Cat Camera: silently watches whenever the camera is live.
-  // The moment a cat pops in front of the lens, switches to infrared night-vision HUD and auto-captures the strip.
+  // Detection always uses the unfiltered camera, never the stickers in the preview.
   useEffect(() => {
-    if (phase !== 'ready' || !live) {
+    if (phase !== 'ready' || !live || !catAuto) {
       setCatBox(null);
-      if (phase === 'idle' || phase === 'outside' || phase === 'blocked') {
+      if (!catAuto || phase === 'idle' || phase === 'outside' || phase === 'blocked') {
         setCatMode(false);
         setCatState('idle');
       }
@@ -469,9 +515,9 @@ export default function PhotoautomatTool() {
     const detectCtx = detectCanvas.getContext('2d', { willReadFrequently: true });
 
     const drawSourceFrame = (): boolean => {
-      const video = videoRef.current;
-      if (!video || !detectCtx || video.readyState < 2 || video.videoWidth === 0) return false;
-      const crop = squareCrop(video.videoWidth, video.videoHeight);
+      const video = currentCamera();
+      if (!video || !detectCtx) return false;
+      const crop = cameraCrop(video);
       detectCtx.save();
       detectCtx.translate(detectSide, 0);
       detectCtx.scale(-1, 1);
@@ -493,7 +539,7 @@ export default function PhotoautomatTool() {
       if (cancelled || !model) return;
 
       let hits = 0;
-      let autoTriggeredIr = false;
+      let autoTriggeredCat = false;
       while (!cancelled && liveRef.current) {
         if (drawSourceFrame()) {
           try {
@@ -504,12 +550,9 @@ export default function PhotoautomatTool() {
               .sort((a, b) => b.score - a.score)[0];
             if (bestCat) {
               const [bx, by, bw, bh] = bestCat.bbox;
-              if (!autoTriggeredIr) {
-                autoTriggeredIr = true;
+              if (!autoTriggeredCat) {
+                autoTriggeredCat = true;
                 catModeRef.current = true;
-                if (filterRef.current !== 'infrared') prevFilterRef.current = filterRef.current;
-                filterRef.current = 'infrared';
-                setFilter('infrared');
                 setCatMode(true);
               }
               setCatState('detected');
@@ -523,7 +566,6 @@ export default function PhotoautomatTool() {
               hits += 1;
               if (hits >= 2) {
                 setCatState('locked');
-                soundRef.current?.playCatLock();
                 await sleep(360);
                 if (!cancelled && liveRef.current) void startBooth();
                 return;
@@ -531,13 +573,11 @@ export default function PhotoautomatTool() {
             } else {
               hits = 0;
               setCatBox(null);
-              if (autoTriggeredIr) {
-                autoTriggeredIr = false;
+              if (autoTriggeredCat) {
+                autoTriggeredCat = false;
                 catModeRef.current = false;
                 setCatMode(false);
                 setCatState('idle');
-                filterRef.current = prevFilterRef.current;
-                setFilter(prevFilterRef.current);
               }
             }
           } catch {
@@ -552,7 +592,7 @@ export default function PhotoautomatTool() {
       cancelled = true;
       setCatBox(null);
     };
-  }, [phase, live, startBooth]);
+  }, [phase, live, catAuto, startBooth, currentCamera]);
 
   function pointerPos(clientX: number) {
     const slot = slotRef.current;
@@ -563,7 +603,6 @@ export default function PhotoautomatTool() {
 
   function onPointerDown(event: PointerEvent<HTMLButtonElement>) {
     if (phase !== 'ready') return;
-    soundRef.current?.unlock();
     dragRef.current = true;
     event.currentTarget.setPointerCapture(event.pointerId);
     const next = pointerPos(event.clientX);
@@ -588,22 +627,85 @@ export default function PhotoautomatTool() {
     }
   }
 
-  async function onDownload() {
-    if (!sheetUrl) return;
-    const image = new Image();
-    image.src = sheetUrl;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(image, 0, 0);
-    await downloadCanvas(canvas, 'photoautomat-strip.png');
+  // Phone gyro tilt drives the lenticular flip card when in print + lenticular mode
+  useEffect(() => {
+    if (phase !== 'print' || printFormat !== 'lenticular') return;
+    const onOrient = (event: DeviceOrientationEvent) => {
+      if (typeof event.gamma !== 'number') return;
+      const normalized = Math.max(-1, Math.min(1, event.gamma / 32));
+      setLenticularTilt(normalized);
+    };
+    window.addEventListener('deviceorientation', onOrient);
+    return () => window.removeEventListener('deviceorientation', onOrient);
+  }, [phase, printFormat]);
+
+  function onLenticularPointer(event: PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const norm = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    setLenticularTilt(Math.max(-1, Math.min(1, norm)));
   }
 
-  function leaveCabin() {
+  function openLenticular() {
+    setPrintFormat('lenticular');
+    const orientation = window.DeviceOrientationEvent as
+      | (typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> })
+      | undefined;
+    // iOS requires a gesture. Drag and the slider work without sensor access.
+    void orientation?.requestPermission?.().catch(() => undefined);
+  }
+
+  function currentExport(): PhotoExport | null {
+    if (printFormat === 'lenticular' && lastLenticularRef.current) {
+      return { canvas: lastLenticularRef.current, filename: 'photoautomat-lenticular.png' };
+    }
+    if (printFormat === 'double' && lastDoubleRef.current) {
+      return { canvas: lastDoubleRef.current, filename: 'photoautomat-double-exposure.png' };
+    }
+    return lastSheetRef.current && { canvas: lastSheetRef.current, filename: 'photoautomat-strip.png' };
+  }
+
+  async function onDownload() {
+    const photo = currentExport();
+    if (!photo) return;
+    setSaveFailed(false);
+    try {
+      await downloadCanvas(photo.canvas, photo.filename);
+    } catch {
+      setSaveFailed(true);
+    }
+  }
+
+  async function onPinMoodboard(photo: PhotoExport) {
+    const dataUrl = encodeStripForMoodboard(photo.canvas);
+    const strips = await pinStripToMoodboard(dataUrl, lastWasCatRef.current ? 'cat' : 'booth');
+    if (!liveRef.current) return;
+    setMoodboardStrips(strips);
+    setPins((previous) => [...previous, printKey]);
+  }
+
+  function onSeeOnBooth() {
+    clearSession();
+    stageRef.current?.focusMoodboard();
+    setPhase('outside');
+  }
+
+  function clearSession() {
+    printDesign.current = null;
+    setEditor(null);
     framesRef.current = [];
+    lastSheetRef.current = null;
+    lastDoubleRef.current = null;
+    lastLenticularRef.current = null;
+    setFrameUrls([]);
+    setSheetUrl(null);
+    setAutoFilter('bw');
+    setDoubleUrl(null);
+    setPrintFormat('strip');
+    setSharing(null);
+    setSaveFailed(false);
+    setEditing(false);
+    setPins([]);
     setShots(0);
     setCount(null);
     setDrag(0);
@@ -615,26 +717,20 @@ export default function PhotoautomatTool() {
       catModeRef.current = false;
       setCatMode(false);
       setCatState('idle');
-      filterRef.current = prevFilterRef.current;
-      setFilter(prevFilterRef.current);
     }
     gradedOnce.current = false;
     setGraded(false);
     stopStream();
-    stageRef.current?.reset();
-    setPhase(stageRef.current ? 'outside' : 'idle');
   }
 
-  function onAgain() {
-    leaveCabin();
-    setSheetUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
+  function leaveCabin() {
+    clearSession();
+    stageRef.current?.reset();
+    setPhase(catSim ? 'idle' : 'outside');
   }
 
   const shooting = phase === 'count' || phase === 'flash' || phase === 'armed';
-  const canLeave = street && (phase === 'idle' || phase === 'ready' || phase === 'blocked');
+  const canLeave = !catSim && (phase === 'idle' || phase === 'ready' || phase === 'blocked');
   const status =
     phase === 'blocked'
       ? tx.blocked
@@ -668,6 +764,69 @@ export default function PhotoautomatTool() {
         ? tx.waitCat
         : null;
 
+  const shown = display ?? sample;
+  function applyGems(design: Design) {
+    const sheet = decorate(design);
+    if (design.gems !== printDesign.current?.gems) {
+      setPins(previous => previous.filter(key => !key.startsWith('strip:')));
+    }
+    printDesign.current = design;
+    lastSheetRef.current = sheet;
+    if (stageRef.current) stageRef.current.updateStrip(sheet);
+    else setSheetUrl(sheet.toDataURL('image/jpeg', 0.96));
+    setEditor(null);
+  }
+
+  function displayOnBooth(design: Design) {
+    setDisplay(boothSample(design));
+    clearSession();
+    stageRef.current?.reset();
+    setPhase('outside');
+    window.scrollTo(0, 0);
+  }
+
+  const filterControls = (
+    <div className="foto-filters" role="group" aria-label={tx.filterLabel} data-testid="foto-filters">
+      {(['auto', 'bw', 'y2k'] as const).map((id) => (
+        <button
+          key={id}
+          className={`foto-filter-${id}`}
+          type="button"
+          aria-pressed={choice === id}
+          data-testid={`foto-filter-${id}`}
+          onClick={() => {
+            if (choice === id) return;
+            setChoice(id);
+            if (phase === 'print') {
+              const grade = id === 'auto' ? (catMode ? 'bw' : autoFilter) : id;
+              const sheet = renderPrints(grade);
+              stageRef.current?.updateStrip(sheet);
+            }
+          }}
+        >
+          {id === 'auto' ? tx.filterAuto : id === 'bw' ? tx.filterBw : tx.filterY2k}
+        </button>
+      ))}
+      {phase === 'print' && (
+        <button type="button" className="foto-bedazzle" data-testid="foto-bedazzle"
+          onClick={() => setEditor(printDesign.current)}>
+          {tx.jewels.title}
+        </button>
+      )}
+      {phase !== 'print' && (
+        <button
+          className="foto-cat-switch"
+          type="button"
+          aria-pressed={catAuto}
+          data-testid="foto-cat-toggle"
+          onClick={() => setCatAuto((enabled) => !enabled)}
+        >
+          {tx.catMode}
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       className="foto-root"
@@ -679,19 +838,29 @@ export default function PhotoautomatTool() {
       data-cat-sim={catSim ? 'on' : 'off'}
     >
       <ScrollUnlock />
+      {editor && (
+        <StripJewels
+          design={editor}
+          onClose={() => setEditor(null)}
+          onApply={phase === 'print' ? applyGems : undefined}
+          onDisplay={displayOnBooth}
+          onReset={phase === 'outside' && display ? () => {
+            setDisplay(null);
+            setEditor(null);
+          } : undefined}
+        />
+      )}
       <div className="foto-top">
-        <Link href="/tools" className="foto-back">
-          {tx.backToTools}
-        </Link>
         <div className="foto-top-right">
           <button
             type="button"
-            className={`foto-sound${soundOn ? ' is-on' : ''}`}
+            className={`foto-sound${musicOpen ? ' is-on' : ''}`}
             data-testid="foto-sound"
-            aria-pressed={soundOn}
-            onClick={() => setSoundOn((now) => !now)}
+            aria-expanded={musicOpen}
+            aria-controls="foto-music"
+            onClick={() => setMusicOpen((now) => !now)}
           >
-            {soundOn ? tx.soundOn : tx.soundOff}
+            {musicOpen ? tx.closeMusic : tx.music}
           </button>
           {canLeave ? (
             <button type="button" className="foto-out" data-testid="foto-out" onClick={leaveCabin}>
@@ -703,50 +872,212 @@ export default function PhotoautomatTool() {
         </div>
       </div>
 
-      {street ? (
+      {musicOpen && (
+        <div id="foto-music">
+          <iframe
+            title="Another season with you — Yerin Baek"
+            src="https://embed.music.apple.com/us/album/another-season-with-you/1842356480?i=1842356703"
+            allow="encrypted-media"
+            referrerPolicy="no-referrer"
+          />
+          <a href="https://music.apple.com/us/album/another-season-with-you/1842356480?i=1842356703" target="_blank" rel="noreferrer">
+            Yerin Baek · Another season with you ↗
+          </a>
+        </div>
+      )}
+      {!catSim || onStreet ? (
         <PhotoautomatStage
           hidden={!onStreet}
+          sampleUrl={shown?.url ?? ''}
+          sample={phase === 'outside' && shown && (
+            <button type="button" className="foto-sample" data-testid="foto-jewel-demo"
+              onClick={() => setEditor(shown.design)}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={shown.url} alt="" />
+              <span>{tx.jewels.title}</span>
+            </button>
+          )}
+          stripControls={phase === 'print' ? filterControls : null}
           labels={tx}
           speed={SHOT_CLOCK_SPEED}
+          moodboardStrips={moodboardStrips}
           onReady={(stage) => {
             stageRef.current = stage;
           }}
           onUnsupported={() => {
-            setStreet(false);
-            setPhase((now) => (now === 'outside' ? 'idle' : now));
+            stageRef.current = null;
+            if (phase === 'develop' || phase === 'print') {
+              runningRef.current = false;
+              renderPrints(filterRef.current);
+              setPhase('print');
+            }
           }}
-          onCurtain={() => {
-            soundRef.current?.unlock();
-            soundRef.current?.playCurtain();
-          }}
-          onEntered={() => {
-            soundRef.current?.unlock();
-            setPhase('idle');
-          }}
+          onEntered={() => setPhase('idle')}
           onSave={() => void onDownload()}
-          onAgain={onAgain}
+          onAgain={leaveCabin}
+          onShare={() => setSharing(currentExport())}
         />
       ) : null}
       {onStreet ? null : phase === 'print' && sheetUrl ? (
-        <div className="foto-print" data-testid="foto-print">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="foto-sheet" src={sheetUrl} alt="" />
+        <dialog ref={printDialog} className="foto-print" data-testid="foto-print" data-print-format={printFormat}
+          aria-label="Photoautomat" onCancel={(event) => { event.preventDefault(); setEditing(false); }}>
+          <header className="foto-print-top">
+            <button type="button" data-testid="foto-again" onClick={() => { clearSession(); stageRef.current?.reset(); setPhase('idle'); }}>
+              ‹ {tx.retake}
+            </button>
+            <span>Photoautomat</span>
+            <button type="button" data-testid="foto-edit" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+              {editing ? tx.donePrint : tx.editPrint}
+            </button>
+          </header>
+          {editing && (
+            <div className="foto-edit-controls">
+            <div
+              className="foto-print-modes"
+              data-testid="foto-print-modes"
+              role="tablist"
+              aria-label="Print format"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={printFormat === 'strip'}
+                className={printFormat === 'strip' ? 'is-active' : ''}
+                data-testid="foto-mode-strip"
+                onClick={() => setPrintFormat('strip')}
+              >
+                {tx.printStrip}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={printFormat === 'lenticular'}
+                className={printFormat === 'lenticular' ? 'is-active' : ''}
+                data-testid="foto-mode-lenticular"
+                onClick={openLenticular}
+              >
+                {tx.printLenticular}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={printFormat === 'double'}
+                className={printFormat === 'double' ? 'is-active' : ''}
+                data-testid="foto-mode-double"
+                onClick={() => setPrintFormat('double')}
+              >
+                {tx.printDouble}
+              </button>
+            </div>
+              {printFormat === 'strip' && filterControls}
+              {musicOpen && <button type="button" onClick={() => setMusicOpen(false)}>{tx.closeMusic}</button>}
+            </div>
+          )}
+          <div className="foto-keepsake">
+          {printFormat === 'lenticular' && frameUrls.length > 0 ? (
+            (() => {
+              const activeIdx = lenticularFrameIndex(lenticularTilt, frameUrls.length);
+              const nextIdx = Math.min(frameUrls.length - 1, activeIdx + 1);
+              const norm = (lenticularTilt + 1) / 2;
+              const segPos = norm * frameUrls.length - activeIdx;
+              const ghostOpacity = activeIdx === nextIdx ? 0 : Math.max(0, Math.min(0.42, (segPos - 0.6) * 1.05));
+              const sheenPos = Math.round(50 + lenticularTilt * 45);
+              return (
+                <div className="foto-lenticular-wrap">
+                  <div
+                    className="foto-lenticular-card"
+                    data-testid="foto-lenticular-card"
+                    data-frame={activeIdx}
+                    style={{
+                      transform: `perspective(720px) rotateY(${(lenticularTilt * 18).toFixed(1)}deg) rotateX(${(-Math.abs(lenticularTilt) * 3.5).toFixed(1)}deg)`,
+                    }}
+                    onPointerMove={onLenticularPointer}
+                    onPointerDown={onLenticularPointer}
+                  >
+                    <div className="foto-lenticular-window">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        className="foto-lenticular-img"
+                        src={frameUrls[activeIdx]}
+                        alt=""
+                        draggable={false}
+                      />
+                      {ghostOpacity > 0.01 ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          className="foto-lenticular-img is-ghost"
+                          src={frameUrls[nextIdx]}
+                          alt=""
+                          draggable={false}
+                          style={{ opacity: ghostOpacity }}
+                        />
+                      ) : null}
+                      <span className="foto-lenticular-ribs" aria-hidden="true" />
+                      <span
+                        className="foto-lenticular-sheen"
+                        aria-hidden="true"
+                        style={{
+                          background: `linear-gradient(108deg, transparent ${sheenPos - 26}%, rgba(255,255,255,0.28) ${sheenPos}%, transparent ${sheenPos + 26}%)`,
+                        }}
+                      />
+                    </div>
+                    <div className="foto-lenticular-foot">
+                      <span>PHOTOAUTOMAT · LENTICULAR</span>
+                      <span>
+                        {activeIdx + 1}/{frameUrls.length}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="foto-lenticular-controls">
+                    <input
+                      type="range"
+                      min={-1}
+                      max={1}
+                      step={0.02}
+                      value={lenticularTilt}
+                      aria-label={tx.lenticularHint}
+                      data-testid="foto-lenticular-slider"
+                      onChange={(e) => setLenticularTilt(Number(e.target.value))}
+                    />
+                    <span>{tx.lenticularHint}</span>
+                  </div>
+                </div>
+              );
+            })()
+          ) : printFormat === 'double' && doubleUrl ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              className="foto-double-sheet"
+              data-testid="foto-double-sheet"
+              src={doubleUrl}
+              alt=""
+            />
+          ) : (
+            <div className="foto-paper">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="foto-sheet" src={sheetUrl} alt={tx.printStrip} />
+              <Ribbon />
+            </div>
+          )}
+          </div>
+          <p className="foto-privacy" role="status">
+            {saveFailed ? tx.saveError : pinned ? tx.moodboardPinned : tx.sharePrivate}
+          </p>
           <div className="foto-actions">
             <button type="button" data-testid="foto-download" onClick={() => void onDownload()}>
-              {tx.download}
+              <FileIcon save /> {tx.save}
             </button>
-            <button type="button" data-testid="foto-again" onClick={onAgain}>
-              {tx.again}
+            <button type="button" className="foto-primary" data-testid="foto-share" onClick={() => setSharing(currentExport())}>
+              <FileIcon /> {tx.sharePrint}
             </button>
           </div>
-        </div>
+        </dialog>
       ) : (
         <div
-          className={`foto-cabin${catMode ? ' is-ir' : ''}`}
+          className={`foto-cabin${catMode ? ' is-cat' : ''}`}
           data-testid="foto-cabin"
-          style={{ backgroundImage: `url(${cabinWall})` }}
         >
-          <div className={`foto-glass${catMode ? ' is-ir' : ''}`}>
+          <div className={`foto-glass${catMode ? ' is-cat' : ''}`}>
             <video
               ref={videoRef}
               className={`foto-video${live && !graded ? ' is-live' : ''}`}
@@ -770,15 +1101,15 @@ export default function PhotoautomatTool() {
               </div>
             ) : null}
             {catMode ? (
-              <div className="foto-ir-hud" data-testid="foto-ir-hud" aria-hidden="true">
-                <span className="foto-ir-rec">
-                  <i className="foto-ir-dot" />
-                  IR-CAM · AUTO
+              <div className="foto-cat-hud" data-testid="foto-cat-hud" aria-hidden="true">
+                <span className="foto-cat-rec">
+                  <i className="foto-cat-dot" />
+                  CAT-CAM · {filter === 'y2k' ? tx.filterY2k : tx.filterBw}
                 </span>
-                <span className="foto-ir-cross" />
+                <span className="foto-cat-cross" />
                 {catBox ? (
                   <div
-                    className="foto-ir-box"
+                    className="foto-cat-box"
                     style={{
                       left: `${catBox.x * 100}%`,
                       top: `${catBox.y * 100}%`,
@@ -786,7 +1117,7 @@ export default function PhotoautomatTool() {
                       height: `${catBox.h * 100}%`,
                     }}
                   >
-                    <span className="foto-ir-tag">CAT {Math.round(catBox.score * 100)}%</span>
+                    <span className="foto-cat-tag">CAT {Math.round(catBox.score * 100)}%</span>
                   </div>
                 ) : null}
               </div>
@@ -803,7 +1134,8 @@ export default function PhotoautomatTool() {
             </div>
           ) : null}
           {phase === 'idle' || phase === 'blocked' ? (
-            <div className="foto-sit" data-testid="foto-sit" role="dialog" aria-modal="true" aria-label={tx.allow}>
+            <div className="foto-sit" data-testid="foto-sit" role="group" aria-label={tx.allow}>
+              {filterControls}
               <button
                 ref={allowRef}
                 type="button"
@@ -847,6 +1179,7 @@ export default function PhotoautomatTool() {
               {shots ? ` · ${shots}/${SHOT_COUNT}` : ''}
             </p>
           ) : null}
+          {phase === 'ready' && !catMode && filterControls}
           {live ? (
             <div ref={slotRef} className="foto-slot" data-testid="foto-slot">
               <button
@@ -881,6 +1214,16 @@ export default function PhotoautomatTool() {
             </p>
           ) : null}
         </div>
+      )}
+      {sharing && (
+        <PhotoautomatShare
+          photo={sharing}
+          pinned={pinned}
+          onPin={() => onPinMoodboard(sharing)}
+          onSave={() => downloadCanvas(sharing.canvas, sharing.filename)}
+          onClose={() => setSharing(null)}
+          onView={onSeeOnBooth}
+        />
       )}
     </div>
   );

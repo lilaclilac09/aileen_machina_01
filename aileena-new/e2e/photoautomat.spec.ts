@@ -1,6 +1,13 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
 
+const ARTIFACT_DIR = process.env.VERIFY_OUT_DIR || '/tmp/photoautomat-cat-sim';
+
 test.use({
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
   permissions: ['camera'],
   launchOptions: {
     args: [
@@ -13,6 +20,7 @@ test.use({
 
 test('tools hub lists Photoautomat; allow camera then swipe to a local strip', async ({ page }) => {
   test.setTimeout(180_000);
+  mkdirSync(ARTIFACT_DIR, { recursive: true });
   async function dismissOverlays() {
     await page.evaluate(() => {
       document.querySelectorAll('[aria-label="Aileena Console"], [aria-label="Browser Use"]').forEach((node) => {
@@ -42,10 +50,15 @@ test('tools hub lists Photoautomat; allow camera then swipe to a local strip', a
   await expect(page.getByTestId('foto-vibrate')).toBeVisible();
   const allow = page.getByTestId('foto-allow');
   await expect(allow).toBeVisible();
-  await expect(allow).toContainText(/press here/i);
+  await expect(allow).toContainText(/gentle tap/i);
   await expect(allow).toContainText(/allow camera/i);
-  await expect(allow).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(allow).toHaveCSS('color', 'rgb(79, 66, 55)');
   await expect(page.locator('.foto-sit-copy')).toHaveCSS('font-style', 'italic');
+  const y2k = page.getByTestId('foto-filter-y2k');
+  await page.getByTestId('foto-cat-toggle').click();
+  await y2k.click();
+  await expect(y2k).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: join(ARTIFACT_DIR, 'y2k-before-start.png'), animations: 'disabled' });
   await allow.click();
   await expect(page.getByTestId('foto-root')).toHaveAttribute('data-live', 'yes', { timeout: 15_000 });
   await page.waitForFunction(() => {
@@ -53,15 +66,25 @@ test('tools hub lists Photoautomat; allow camera then swipe to a local strip', a
     return video instanceof HTMLVideoElement && video.readyState >= 2 && video.videoWidth > 0;
   });
   await expect(page.getByTestId('foto-slot')).toBeVisible();
+  await expect(page.getByTestId('foto-cat-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await expect(y2k).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: join(ARTIFACT_DIR, 'y2k-camera-swipe.png') });
 
   const slot = page.getByTestId('foto-slot');
   const swipe = page.getByTestId('foto-card');
   const box = await slot.boundingBox();
   expect(box).toBeTruthy();
-  await swipe.hover();
-  await page.mouse.down();
-  await page.mouse.move(box!.x + box!.width * 0.92, box!.y + box!.height / 2, { steps: 14 });
-  await page.mouse.up();
+  const cardBox = (await swipe.boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  const x = cardBox.x + cardBox.width / 2;
+  const y = cardBox.y + cardBox.height / 2;
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let step = 1; step <= 12; step++) {
+    const pos = x + (box!.x + box!.width * 0.92 - x) * step / 12;
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: pos, y }] });
+  }
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await session.detach();
 
   // On the street the strip waits in the slot until it is taken; without WebGL it prints flat.
   const take = page.getByTestId('foto-take');
@@ -75,6 +98,19 @@ test('tools hub lists Photoautomat; allow camera then swipe to a local strip', a
     expect(sheetBox!.height).toBeGreaterThan(sheetBox!.width * 1.6);
   }
   await expect(page.getByTestId('foto-download')).toBeVisible();
+  await page.getByTestId('foto-edit').click();
+  await expect(y2k).toHaveAttribute('aria-pressed', 'true');
+  // Let the strip finish its lift and the on-demand WebGL renderer go idle.
+  await page.waitForTimeout(1600);
+  await page.screenshot({ path: join(ARTIFACT_DIR, 'camera-print-choice.png') });
+  await page.getByTestId('foto-filter-bw').click();
+  await expect(page.getByTestId('foto-root')).toHaveAttribute('data-filter', 'bw');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(ARTIFACT_DIR, 'camera-print-bw.png'), animations: 'disabled' });
+  await y2k.click();
+  await expect(page.getByTestId('foto-root')).toHaveAttribute('data-filter', 'y2k');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(ARTIFACT_DIR, 'camera-print-y2k.png'), animations: 'disabled' });
   const download = page.waitForEvent('download');
   await page.getByTestId('foto-download').click();
   expect((await download).suggestedFilename()).toBe('photoautomat-strip.png');
