@@ -549,17 +549,57 @@ function PlaylistCarousel({
   const nextDblclickSide = useRef<'left' | 'right'>('left');
   const lastCoverClick = useRef<{ id: string; t: number } | null>(null);
   const justLoadedAt = useRef(0);
-  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const wheelAccumRef = useRef(0);
+  const wheelCooldownRef = useRef(0);
   const ptrStartX = useRef<number | null>(null);
   const dragX = useRef(0);
   const lastMoveT = useRef(0);
   const velocityX = useRef(0);
   const movedEnough = useRef(false);
   const activeIdxRef = useRef(activeIdx);
+  const tracksLenRef = useRef(tracks.length);
   useEffect(() => {
     activeIdxRef.current = activeIdx;
   }, [activeIdx]);
+  useEffect(() => {
+    tracksLenRef.current = tracks.length;
+  }, [tracks.length]);
   const active = tracks[activeIdx];
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const isHorizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 4;
+      const isShiftWheel = e.shiftKey && Math.abs(e.deltaY) > 4;
+      if (!isHorizontal && !isShiftWheel) return;
+
+      const delta = isHorizontal ? e.deltaX : e.deltaY;
+      const dir = delta > 0 ? 1 : -1;
+      const cur = activeIdxRef.current;
+      const max = tracksLenRef.current - 1;
+      const canMove = (dir === 1 && cur < max) || (dir === -1 && cur > 0);
+      if (!canMove) {
+        wheelAccumRef.current = 0;
+        return;
+      }
+
+      e.preventDefault();
+      const now = performance.now();
+      if (now < wheelCooldownRef.current) return;
+
+      wheelAccumRef.current += delta;
+      if (Math.abs(wheelAccumRef.current) >= 44) {
+        const stepDir = wheelAccumRef.current > 0 ? 1 : -1;
+        wheelAccumRef.current = 0;
+        wheelCooldownRef.current = now + 160;
+        setActiveIdx(Math.max(0, Math.min(max, cur + stepDir)));
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [setActiveIdx]);
 
   function loadCoverInOrder(track: Track) {
     if (onLoadNext) {
@@ -569,15 +609,6 @@ function PlaylistCarousel({
     const side = nextDblclickSide.current;
     onLoadTrack?.(side, track);
     nextDblclickSide.current = side === 'left' ? 'right' : 'left';
-  }
-
-  function onCardHover(i: number, rel: number) {
-    if (isDragging || rel === 0) return;
-    if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    hoverTimer.current = setTimeout(() => setActiveIdx(i), 280);
-  }
-  function onCardLeave() {
-    if (hoverTimer.current) { clearTimeout(hoverTimer.current); hoverTimer.current = null; }
   }
 
   function onPtrDown(e: React.PointerEvent<HTMLDivElement>) {
@@ -596,12 +627,15 @@ function PlaylistCarousel({
   function onPtrMove(e: React.PointerEvent<HTMLDivElement>) {
     if (finePointer || ptrStartX.current === null) return;
     const now = performance.now();
-    const dx = e.clientX - ptrStartX.current;
+    const rawDx = e.clientX - ptrStartX.current;
+    const idx = activeIdxRef.current;
+    const atEdge = (idx === 0 && rawDx > 0) || (idx === tracksLenRef.current - 1 && rawDx < 0);
+    const dx = atEdge ? rawDx * 0.25 : rawDx;
     const dt = Math.max(1, now - lastMoveT.current);
     velocityX.current = (dx - dragX.current) / dt;
     dragX.current = dx;
     lastMoveT.current = now;
-    if (Math.abs(dx) > 6) movedEnough.current = true;
+    if (Math.abs(rawDx) > 6) movedEnough.current = true;
     setDragOffset(dx);
   }
   function finishDrag() {
@@ -610,8 +644,11 @@ function PlaylistCarousel({
     const flick = velocityX.current * 180; // px-ish impulse
     const travel = dx + flick;
     const idx = activeIdxRef.current;
-    if (travel < -48 && idx < tracks.length - 1) setActiveIdx(idx + 1);
-    else if (travel > 48 && idx > 0) setActiveIdx(idx - 1);
+    if (Math.abs(travel) > 48) {
+      const steps = Math.max(1, Math.min(4, Math.round(Math.abs(travel) / SPACING)));
+      const dir = travel < 0 ? 1 : -1;
+      setActiveIdx(Math.max(0, Math.min(tracksLenRef.current - 1, idx + dir * steps)));
+    }
     ptrStartX.current = null;
     dragX.current = 0;
     velocityX.current = 0;
@@ -619,13 +656,38 @@ function PlaylistCarousel({
     setDragOffset(0);
   }
 
+  function onStageKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (activeIdx > 0) setActiveIdx(activeIdx - 1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (activeIdx < tracks.length - 1) setActiveIdx(activeIdx + 1);
+    }
+  }
+
   const CARD = 154;
   const SPACING = 118;
+
+  const maxDots = 9;
+  const dotStart = Math.max(0, Math.min(tracks.length - maxDots, activeIdx - Math.floor(maxDots / 2)));
+  const dotEnd = Math.min(tracks.length, dotStart + maxDots);
 
   return (
     <div style={{ padding: '16px 0 8px' }}>
       {/* ── Coverflow stage ── */}
-      <div style={{ position: 'relative', height: CARD + 16, touchAction: 'pan-y' }}>
+      <div
+        ref={stageRef}
+        tabIndex={0}
+        onKeyDown={onStageKeyDown}
+        style={{
+          position: 'relative',
+          height: CARD + 16,
+          overflow: 'hidden',
+          touchAction: 'pan-y',
+          outline: 'none',
+        }}
+      >
         {/* Prev arrow */}
         <button
           type="button"
@@ -682,7 +744,7 @@ function PlaylistCarousel({
 
             return (
               <div
-                key={track.id}
+                key={`${track.id}-${i}`}
                 data-dj-set-card
                 data-testid="dj-carousel-card"
                 data-track-id={track.id}
@@ -719,8 +781,6 @@ function PlaylistCarousel({
                   }
                   lastCoverClick.current = { id: track.id, t: now };
                 }}
-                onMouseEnter={() => onCardHover(i, rel)}
-                onMouseLeave={onCardLeave}
                 onClick={(e) => {
                   if (movedEnough.current) return;
                   if (e.detail === 2) {
@@ -800,24 +860,40 @@ function PlaylistCarousel({
         </div>
       </div>
 
-      {/* ── Position indicators — chassis dots ── */}
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 5, marginTop: 14 }}>
-        {tracks.map((_, i) => (
-          <div
-            key={i}
-            onClick={() => setActiveIdx(i)}
-            style={{
-              width: i === activeIdx ? 20 : 5,
-              height: 4,
-              borderRadius: 2,
-              // Active: cyan live control material. Idle: chassis border
-              background: i === activeIdx ? T.cyanSoft : T.border,
-              boxShadow: i === activeIdx ? `0 0 6px ${T.cyanGlow}` : 'none',
-              transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)',
-              cursor: 'pointer',
-            }}
-          />
-        ))}
+      {/* ── Position indicators — windowed chassis dots ── */}
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 14 }}>
+        {tracks.slice(dotStart, dotEnd).map((t, offset) => {
+          const i = dotStart + offset;
+          const isEdge =
+            (offset === 0 && dotStart > 0) ||
+            (offset === dotEnd - dotStart - 1 && dotEnd < tracks.length);
+          return (
+            <div
+              key={`${t.id}-${i}`}
+              onClick={() => setActiveIdx(i)}
+              style={{
+                flexShrink: 0,
+                width: i === activeIdx ? 20 : isEdge ? 3 : 5,
+                height: isEdge && i !== activeIdx ? 3 : 4,
+                borderRadius: 2,
+                background: i === activeIdx ? T.cyanSoft : T.border,
+                boxShadow: i === activeIdx ? `0 0 6px ${T.cyanGlow}` : 'none',
+                transition: 'all 0.25s cubic-bezier(0.4,0,0.2,1)',
+                cursor: 'pointer',
+              }}
+            />
+          );
+        })}
+        <span style={{
+          marginLeft: 6,
+          fontFamily: 'monospace',
+          fontSize: '0.62rem',
+          letterSpacing: '0.08em',
+          color: T.l3m,
+          fontVariantNumeric: 'tabular-nums',
+        }}>
+          {activeIdx + 1}/{tracks.length}
+        </span>
       </div>
 
       {/* ── Track readout below indicators — Layer 1 + Layer 3 meta ── */}
