@@ -13,7 +13,7 @@
 name: code-mode-review
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
 
@@ -134,9 +134,10 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      # Base branch only (pull_request_target default). PR code is never checked out here.
+      # Base branch only (explicit base.sha). PR code is never checked out here.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
           sparse-checkout: .github/scripts
 
