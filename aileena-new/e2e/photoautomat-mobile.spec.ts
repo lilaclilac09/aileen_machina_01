@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { stripCells } from '../lib/tools/photoautomat';
 
 const output = process.env.VERIFY_OUT_DIR || '/tmp/photoautomat-mobile';
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -29,6 +30,12 @@ test('mobile exterior and touch capture work without a 3D scene or camera permis
   await booth.evaluate((img: HTMLImageElement) => img.decode());
   await expect(stage).toHaveAttribute('data-scene', 'still');
   await expect(stage.locator('canvas')).toHaveCount(0);
+  const portrait = stage.getByAltText('Photoautomat · Berlin');
+  await portrait.evaluate((img: HTMLImageElement) => img.decode());
+  const cat = page.getByTestId('foto-jewel-demo').locator('img');
+  const berlinBox = (await portrait.boundingBox())!;
+  const catBox = (await cat.boundingBox())!;
+  expect(berlinBox.x + berlinBox.width).toBeLessThan(catBox.x);
   await expect(page.getByTestId('foto-enter')).toBeInViewport();
   await page.screenshot({ path: join(output, 'mobile-exterior.png'), scale: 'css' });
   await page.getByTestId('foto-curtain').tap();
@@ -81,6 +88,101 @@ test('mobile exterior and touch capture work without a 3D scene or camera permis
   await page.getByTestId('foto-out').tap();
   await expect(booth).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('Y2K follows a moving sitter and clears the mask when they leave', async ({ page }) => {
+  await page.getByTestId('foto-enter').tap();
+  await page.getByTestId('foto-cat-toggle').tap();
+  await page.getByTestId('foto-filter-y2k').tap();
+  // Feed the first booth portrait into the normal mirrored camera path.
+  await page.evaluate(async () => {
+    const sitter = new Image();
+    sitter.src = '/tools/photoautomat/berlin.webp';
+    await sitter.decode();
+    const camera = document.createElement('canvas');
+    camera.width = camera.height = 480;
+    const ctx = camera.getContext('2d')!;
+    function draw() {
+      ctx.fillStyle = '#666';
+      ctx.fillRect(0, 0, 480, 480);
+      const offset = document.body.dataset.offset;
+      if (offset !== 'empty') ctx.drawImage(sitter, 13, 13, 230, 230, Number(offset || 130), 0, 480, 480);
+      requestAnimationFrame(draw);
+    }
+    draw();
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: async () => camera.captureStream(20) },
+    });
+  });
+  await page.getByTestId('foto-allow').tap();
+  const preview = page.getByTestId('foto-preview');
+  await expect(preview).toHaveClass(/is-on/);
+  // Count saturated pink pixels of the nose heart, away from the fixed frame decorations.
+  function findHeart(canvas: HTMLCanvasElement) {
+    const pixels = canvas.getContext('2d')!.getImageData(0, 0, 320, 320).data;
+    let sum = 0;
+    let count = 0;
+    for (let y = 170; y < 210; y++) {
+      for (let x = 42; x < 265; x++) {
+        const i = (y * 320 + x) * 4;
+        if (pixels[i] - pixels[i + 1] > 115 && pixels[i + 2] - pixels[i + 1] > 65) {
+          sum += x;
+          count++;
+        }
+      }
+    }
+    return count > 8 ? sum / count : -1;
+  }
+  const heartX = () => preview.evaluate(findHeart);
+  await expect.poll(heartX).toBeGreaterThan(45);
+  expect(await heartX()).toBeLessThan(105);
+  await page.screenshot({ path: join(output, 'tracking-left.png'), scale: 'css' });
+  await page.evaluate(() => { document.body.dataset.offset = '-130'; });
+  await expect.poll(heartX).toBeGreaterThan(200);
+  await page.screenshot({ path: join(output, 'tracking-right.png'), scale: 'css' });
+  await page.evaluate(() => { document.body.dataset.offset = 'empty'; });
+  await expect.poll(heartX).toBe(-1);
+
+  // Switch sides after each exposure and check that the print uses four separate detections.
+  await page.evaluate(() => {
+    document.body.dataset.offset = '130';
+    const root = document.querySelector('[data-testid="foto-root"]')!;
+    const observer = new MutationObserver(records => {
+      if (records.some(record => record.oldValue === 'flash')) {
+        document.body.dataset.offset = document.body.dataset.offset === '130' ? '-130' : '130';
+      }
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ['data-phase'], attributeOldValue: true });
+  });
+  await expect.poll(heartX).toBeGreaterThan(45);
+  const card = (await page.getByTestId('foto-card').boundingBox())!;
+  await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(card.x + 140, card.y + card.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByTestId('foto-print')).toBeVisible({ timeout: 30_000 });
+  const saved = page.waitForEvent('download');
+  await page.getByTestId('foto-download').tap();
+  const file = await saved;
+  await file.saveAs(join(output, 'tracking-print.png'));
+  const png = readFileSync(await file.path()).toString('base64');
+  const frames = await page.evaluateHandle(async ({ png, cells }) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    return cells.map(({ x, y, w, h }) => {
+      const frame = document.createElement('canvas');
+      frame.width = frame.height = 320;
+      frame.getContext('2d')!.drawImage(img, x, y, w, h, 0, 0, 320, 320);
+      return frame;
+    });
+  }, { png, cells: stripCells() });
+  for (const index of [0, 1, 2, 3]) {
+    const frame = await frames.evaluateHandle((list, i) => list[i], index);
+    const x = await frame.evaluate(findHeart);
+    expect(x).toBeGreaterThan(index % 2 ? 200 : 45);
+    expect(x).toBeLessThan(index % 2 ? 265 : 105);
+  }
 });
 
 test('music loads only on request and closing removes the player', async ({ page }) => {

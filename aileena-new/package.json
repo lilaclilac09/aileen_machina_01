@@ -127,6 +127,7 @@
     "@ai-sdk/anthropic": "^3.0.79",
     "@ai-sdk/openai-compatible": "^2.0.48",
     "@ai-sdk/react": "^3.0.193",
+    "@tensorflow-models/blazeface": "0.1.0",
     "@tensorflow-models/coco-ssd": "^2.2.3",
     "@tensorflow/tfjs": "^4.22.0",
     "@types/qrcode": "^1.5.6",

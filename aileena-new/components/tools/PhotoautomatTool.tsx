@@ -37,6 +37,7 @@ import {
   type PrintFormat,
 } from '../../lib/tools/photoautomat';
 import { flashTimesMs } from '../../lib/tools/photoautomatData';
+import { detectFaces, loadFaceDetector, shapeFaces, type Face } from '../../lib/tools/photoautomatFaces';
 import {
   encodeStripForMoodboard,
   fetchMoodboardStrips,
@@ -117,6 +118,20 @@ function VibrateSign() {
 }
 
 type BoothSample = { design: Design; url: string };
+type Shot = { raw: HTMLCanvasElement; faces?: Face[] };
+
+async function locateSitters(shots: Shot[]) {
+  if (shots.every(shot => shot.faces)) return;
+  // A slow model download must never hold up the strip indefinitely.
+  const model = await Promise.race([
+    loadFaceDetector(),
+    new Promise<null>(resolve => window.setTimeout(() => resolve(null), 3000)),
+  ]);
+  if (!model) return;
+  for (const shot of shots) {
+    shot.faces ??= await detectFaces(model, shot.raw);
+  }
+}
 
 function boothSample(design: Design): BoothSample {
   return { design, url: encodeStripForMoodboard(decorate(design), 192) };
@@ -129,7 +144,8 @@ export default function PhotoautomatTool() {
   const previewRef = useRef<HTMLCanvasElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const framesRef = useRef<HTMLCanvasElement[]>([]);
+  const framesRef = useRef<Shot[]>([]);
+  const [locating, setLocating] = useState(false);
   const dragRef = useRef(false);
   const dragValueRef = useRef(0);
   const liveRef = useRef(true);
@@ -282,25 +298,33 @@ export default function PhotoautomatTool() {
 
   useEffect(() => {
     if (!live) return;
+    const track = filter === 'y2k' && !catMode && !catSim;
+    let detector: Awaited<ReturnType<typeof loadFaceDetector>> = null;
+    if (track) void loadFaceDetector().then(model => { detector = model; });
+    let cancelled = false;
+    const side = 320;
+    const buffer = document.createElement('canvas');
+    buffer.width = buffer.height = side;
+    const ctx = buffer.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
     let raf = 0;
     let last = 0;
     let lastAnalyze = 0;
     let pendingFilter: PhotoFilterId | null = null;
     let pendingHits = 0;
-    const tick = (now: number) => {
+    const tick = async (now: number) => {
       if (now - last > 48) {
         last = now;
         const video = currentCamera();
         const preview = previewRef.current;
         if (video && preview) {
           const crop = cameraCrop(video);
-          const side = 320;
           if (preview.width !== side || preview.height !== side) {
             preview.width = side;
             preview.height = side;
           }
-          const ctx = preview.getContext('2d', { willReadFrequently: true });
-          if (ctx) {
+          const output = preview.getContext('2d');
+          if (output) {
             ctx.save();
             ctx.translate(side, 0);
             ctx.scale(-1, 1);
@@ -329,10 +353,15 @@ export default function PhotoautomatTool() {
               }
             }
             const activeFilter = filterRef.current;
+            // Detect on the exact ungraded frame we will show. Keep the previous
+            // preview visible during inference and never queue old camera frames.
+            const faces = detector ? await detectFaces(detector, image) : [];
+            if (cancelled) return;
+            shapeFaces(image, faces);
             if (activeFilter === 'bw') applyFilmStill(image.data, side, side);
             else applyPhotoFilter(image.data, side, side, activeFilter);
-            ctx.putImageData(image, 0, 0);
-            if (activeFilter === 'y2k') paintPurikura(ctx, catModeRef.current);
+            output.putImageData(image, 0, 0);
+            if (activeFilter === 'y2k') paintPurikura(output, catModeRef.current, faces);
             if (!gradedOnce.current) {
               gradedOnce.current = true;
               setGraded(true);
@@ -343,8 +372,11 @@ export default function PhotoautomatTool() {
       raf = window.requestAnimationFrame(tick);
     };
     raf = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(raf);
-  }, [live, currentCamera]);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf);
+    };
+  }, [live, currentCamera, filter, catMode, catSim]);
 
   useEffect(() => {
     if (!catSim || phase !== 'idle' || catSimRef.current) return;
@@ -411,7 +443,7 @@ export default function PhotoautomatTool() {
   }
 
   const renderPrints = useCallback((grade: PhotoFilterId) => {
-    const frames = framesRef.current.map((raw) => printFrame(raw, grade, lastWasCatRef.current));
+    const frames = framesRef.current.map(({ raw, faces }) => printFrame(raw, grade, lastWasCatRef.current, faces));
     const design = { paper: composeSheet(frames, grade), gems: printDesign.current?.gems ?? [] };
     printDesign.current = design;
     const sheet = decorate(design);
@@ -457,13 +489,16 @@ export default function PhotoautomatTool() {
           mode === 'simulate'
             ? simulationFrame(n, 0, 720, null)
             : captureFrame(video!);
-        framesRef.current.push(frame);
+        const skipFaces = mode === 'simulate' || catModeRef.current || catSimRef.current;
+        framesRef.current.push({ raw: frame, faces: skipFaces ? [] : undefined });
         if (mode === 'simulate') showFrame(printFrame(frame, activeFilter, false));
         setShots(n + 1);
         setPhase('armed');
       }
       if (!liveRef.current) return;
       lastWasCatRef.current = catModeRef.current;
+      if (activeFilter === 'y2k') await locateSitters(framesRef.current);
+      if (!liveRef.current) return;
       const sheet = renderPrints(activeFilter);
       setPrintFormat('strip');
       setLenticularTilt(-0.65);
@@ -691,6 +726,7 @@ export default function PhotoautomatTool() {
   }
 
   function clearSession() {
+    setLocating(false);
     printDesign.current = null;
     setEditor(null);
     framesRef.current = [];
@@ -794,8 +830,16 @@ export default function PhotoautomatTool() {
           type="button"
           aria-pressed={choice === id}
           data-testid={`foto-filter-${id}`}
-          onClick={() => {
+          disabled={locating}
+          onClick={async () => {
             if (choice === id) return;
+            if (phase === 'print' && id === 'y2k') {
+              const shots = framesRef.current;
+              setLocating(true);
+              await locateSitters(shots);
+              if (!liveRef.current || framesRef.current !== shots) return;
+              setLocating(false);
+            }
             setChoice(id);
             if (phase === 'print') {
               const grade = id === 'auto' ? (catMode ? 'bw' : autoFilter) : id;
@@ -808,7 +852,7 @@ export default function PhotoautomatTool() {
         </button>
       ))}
       {phase === 'print' && (
-        <button type="button" className="foto-bedazzle" data-testid="foto-bedazzle"
+        <button type="button" className="foto-bedazzle" data-testid="foto-bedazzle" disabled={locating}
           onClick={() => setEditor(printDesign.current)}>
           {tx.jewels.title}
         </button>
@@ -898,6 +942,7 @@ export default function PhotoautomatTool() {
             </button>
           )}
           stripControls={phase === 'print' ? filterControls : null}
+          processing={locating}
           labels={tx}
           speed={SHOT_CLOCK_SPEED}
           moodboardStrips={moodboardStrips}
@@ -1064,10 +1109,10 @@ export default function PhotoautomatTool() {
             {saveFailed ? tx.saveError : pinned ? tx.moodboardPinned : tx.sharePrivate}
           </p>
           <div className="foto-actions">
-            <button type="button" data-testid="foto-download" onClick={() => void onDownload()}>
+            <button type="button" data-testid="foto-download" disabled={locating} onClick={() => void onDownload()}>
               <FileIcon save /> {tx.save}
             </button>
-            <button type="button" className="foto-primary" data-testid="foto-share" onClick={() => setSharing(currentExport())}>
+            <button type="button" className="foto-primary" data-testid="foto-share" disabled={locating} onClick={() => setSharing(currentExport())}>
               <FileIcon /> {tx.sharePrint}
             </button>
           </div>

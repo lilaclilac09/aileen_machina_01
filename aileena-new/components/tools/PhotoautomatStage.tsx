@@ -32,6 +32,7 @@ export default function PhotoautomatStage({
   sample,
   sampleUrl,
   stripControls,
+  processing,
   labels,
   speed,
   moodboardStrips,
@@ -46,6 +47,7 @@ export default function PhotoautomatStage({
   sample: ReactNode;
   sampleUrl: string;
   stripControls: ReactNode;
+  processing: boolean;
   labels: StageLabels;
   /** How many times faster than the real booth the shot clock runs here. */
   speed: number;
@@ -59,10 +61,22 @@ export default function PhotoautomatStage({
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<BoothStageHandle | null>(null);
-  // Only the renderer receives the local sample. Keep the public feed and its count separate.
-  const surface = useMemo(() => sampleUrl
-    ? [...moodboardStrips, { id: 'local-sample', imageDataUrl: sampleUrl }]
-    : moodboardStrips, [moodboardStrips, sampleUrl]);
+  // Reserve two adjacent slots on the 3D booth without counting the samples as visitor pins.
+  const portrait = '/tools/photoautomat/berlin.webp';
+  const surface = useMemo(() => [
+    { id: 'berlin', imageDataUrl: portrait },
+    ...(sampleUrl ? [{ id: 'local-sample', imageDataUrl: sampleUrl }] : []),
+    ...moodboardStrips,
+  ], [moodboardStrips, sampleUrl]);
+  const samples = sample && (
+    <>
+      <div className="foto-sample foto-portrait">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={portrait} alt="Photoautomat · Berlin" />
+      </div>
+      {sample}
+    </>
+  );
   const stripsRef = useRef(surface);
   const callbacks = useRef({ onReady, onUnsupported, onEntered });
   const [state, setState] = useState<BoothStageState>(IDLE);
@@ -148,7 +162,7 @@ export default function PhotoautomatStage({
         <div className="foto-still">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img data-testid="foto-booth" fetchPriority="high" src={`/tools/photoautomat/${still}.webp`} alt="Photoautomat" />
-          {!xray && sample}
+          {!xray && samples}
           {!xray && moodboardStrips.length > 0 && (
             <div className="foto-pins">
               {moodboardStrips.map((item) => (
@@ -160,7 +174,7 @@ export default function PhotoautomatStage({
         </div>
       )}
       <div className="foto-gl" style={{ visibility: ready ? 'visible' : 'hidden' }} ref={hostRef} />
-      {ready && !xray && sample}
+      {ready && !xray && samples}
       <dl className="foto-readout" data-testid="foto-readout">
         <dt>{labels.flash}</dt>
         <dd>
@@ -195,10 +209,10 @@ export default function PhotoautomatStage({
           </button>
         ) : ready && state.strip === 'held' ? (
           <>
-            <button type="button" data-testid="foto-download" onClick={onSave}>
+            <button type="button" data-testid="foto-download" disabled={processing} onClick={onSave}>
               {labels.save}
             </button>
-            <button type="button" data-testid="foto-share" onClick={onShare}>
+            <button type="button" data-testid="foto-share" disabled={processing} onClick={onShare}>
               {labels.sharePrint}
             </button>
             <button type="button" data-testid="foto-again" onClick={onAgain}>

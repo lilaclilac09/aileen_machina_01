@@ -1195,7 +1195,7 @@
 .foto-sample {
   position: absolute;
   z-index: 1;
-  left: 29%;
+  left: 34%;
   top: 44%;
   padding: 0;
   border: 0;
@@ -1234,13 +1234,25 @@
   transform: rotate(4deg);
 }
 
+.foto-portrait {
+  left: 19%;
+  top: 46%;
+  transform: translateX(-50%) rotate(6deg);
+  pointer-events: none;
+}
+
 .foto-stage[data-scene='ready'] .foto-sample {
   top: 40%;
-  left: 12%;
+  left: calc(6% + clamp(46px, 9dvh, 78px));
+}
+
+.foto-stage[data-scene='ready'] .foto-portrait {
+  left: max(6%, 30px);
+  top: 42%;
 }
 
 .foto-still .foto-sample img { height: min(36cqw, 156px); }
-.foto-still:has(.foto-pins) .foto-sample { top: 32%; left: 34%; }
+.foto-still:has(.foto-pins) .foto-sample { top: 32%; }
 .foto-still:has(.foto-pins) .foto-sample img { height: min(29cqw, 136px); }
 .foto-sample:hover, .foto-sample:focus-visible { transform: translateX(-50%) rotate(-4deg) scale(1.08); }
 
@@ -1328,7 +1340,7 @@
 .foto-jewel-tray > div button { flex: 1; padding-inline: 2px; }
 
 @media (max-height: 540px) {
-  .foto-sample { top: 42%; left: 21%; }
+  .foto-sample { top: 42%; }
   .foto-sample img { height: 16dvh; }
   .foto-jewels { width: min(640px, 100vw); padding: 4px 12px; }
   .foto-jewels p, .foto-jewels footer { margin: 4px 0; }
