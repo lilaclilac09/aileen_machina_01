@@ -516,7 +516,7 @@ function PlaylistCarousel({
   const [isDragging, setIsDragging] = useState(false);
   const finePointer = useFinePointer();
 
-  // Chronological display (oldest first). /addmusic appends; newest is last.
+  // Newest-first display (allDeckTracks() reverses append-only source arrays and drops duplicate IDs).
 
   // Resolve missing/placeholder covers in the visitor's browser via Spotify
   // oEmbed. The server side can't reach api.spotify.com from the sandbox, but
@@ -551,7 +551,10 @@ function PlaylistCarousel({
   const justLoadedAt = useRef(0);
   const stageRef = useRef<HTMLDivElement>(null);
   const wheelAccumRef = useRef(0);
-  const wheelCooldownRef = useRef(0);
+  const wheelLockedRef = useRef(false);
+  const wheelIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wheelLastAbsRef = useRef(0);
+  const wheelLastStepAtRef = useRef(0);
   const ptrStartX = useRef<number | null>(null);
   const dragX = useRef(0);
   const lastMoveT = useRef(0);
@@ -587,21 +590,43 @@ function PlaylistCarousel({
 
       e.preventDefault();
       const now = performance.now();
-      if (now < wheelCooldownRef.current) {
+      const absDelta = Math.abs(delta);
+
+      if (wheelIdleTimerRef.current) clearTimeout(wheelIdleTimerRef.current);
+      wheelIdleTimerRef.current = setTimeout(() => {
+        wheelLockedRef.current = false;
         wheelAccumRef.current = 0;
-        return;
+        wheelLastAbsRef.current = 0;
+      }, 140);
+
+      if (wheelLockedRef.current) {
+        const isFreshFlick =
+          now - wheelLastStepAtRef.current >= 260 &&
+          absDelta >= 24 &&
+          absDelta > wheelLastAbsRef.current + 18;
+        wheelLastAbsRef.current = absDelta;
+        if (!isFreshFlick) {
+          wheelAccumRef.current = 0;
+          return;
+        }
+        wheelLockedRef.current = false;
       }
 
+      wheelLastAbsRef.current = absDelta;
       wheelAccumRef.current += delta;
       if (Math.abs(wheelAccumRef.current) >= 48) {
         const stepDir = wheelAccumRef.current > 0 ? 1 : -1;
         wheelAccumRef.current = 0;
-        wheelCooldownRef.current = now + 320;
+        wheelLockedRef.current = true;
+        wheelLastStepAtRef.current = now;
         setActiveIdx(Math.max(0, Math.min(max, cur + stepDir)));
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      if (wheelIdleTimerRef.current) clearTimeout(wheelIdleTimerRef.current);
+    };
   }, [setActiveIdx]);
 
   function loadCoverInOrder(track: Track) {
