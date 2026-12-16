@@ -558,40 +558,67 @@
 }
 
 .tools-lab-cover--je-ne-sais-quoi {
-  background:
-    radial-gradient(rgba(20, 17, 12, 0.05) 1px, transparent 0) 0 0 / 14px 14px,
-    #f4efe6;
+  background: radial-gradient(circle at 50% 48%, #fffefb 0%, #faf5ec 56%, #f0e8da 100%);
 }
 
 .tools-lab-jnsq {
   position: absolute;
-  inset: 20% 12%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 8px;
-  color: #14110c;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.tools-lab-jnsq-mirror {
+  width: 44%;
+  height: 68%;
+  border-radius: 50% / 44%;
+  background: radial-gradient(ellipse at 36% 28%, #ffffff 0%, #f9f5ed 58%, #ece4d7 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.95),
+    0 0 0 1px rgba(42, 35, 26, 0.1),
+    0 0 0 6px rgba(255, 253, 248, 0.6),
+    0 12px 26px rgba(42, 35, 26, 0.08);
+  display: grid;
+  place-items: center;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 0.68rem;
-  letter-spacing: 0.14em;
+  font-size: 0.62rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(42, 35, 26, 0.44);
 }
 
-.tools-lab-jnsq > span:not(.tools-lab-jnsq-swatches) {
-  border-bottom: 1px solid rgba(20, 17, 12, 0.16);
-  padding-bottom: 4px;
+.tools-lab-jnsq-tag {
+  position: absolute;
+  font-family: 'Nunito', system-ui, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #2d2822;
+  background: #fffdf8;
+  padding: 5px 12px;
+  box-shadow: 0 4px 12px rgba(42, 35, 26, 0.08);
+  border: 1px solid rgba(42, 35, 26, 0.09);
 }
 
-.tools-lab-jnsq-swatches {
-  display: flex;
-  gap: 6px;
-  padding-top: 2px;
+.tools-lab-jnsq-tag--a {
+  top: 20%;
+  left: 14%;
+  border-radius: 6px;
+  transform: rotate(-6deg);
 }
 
-.tools-lab-jnsq-swatches i {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  border: 1px solid rgba(20, 17, 12, 0.22);
+.tools-lab-jnsq-tag--b {
+  bottom: 20%;
+  right: 14%;
+  border-radius: 999px;
+  transform: rotate(5deg);
+}
+
+.tools-lab-jnsq-tag--c {
+  top: 22%;
+  right: 16%;
+  border-radius: 999px;
+  background: #eaf3f1;
+  transform: rotate(-4deg);
 }
 
 .tools-lab-cover--intent {

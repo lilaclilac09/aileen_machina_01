@@ -1,588 +1,566 @@
-export type RegisterId =
-  | 'sporty'
-  | 'fashion'
-  | 'architectural'
-  | 'vulnerability'
-  | 'physical-emotional'
-  | 'sexy-brain'
-  | 'demure'
-  | 'desperation';
+export type StickerShape = 'ticket' | 'oval' | 'seal' | 'stamp' | 'slip';
 
-export type DemureShadeId =
-  | 'quiet-velvet'
-  | 'sharp-porcelain'
-  | 'warm-ink'
-  | 'undone-lace';
+export type StickerGroup = 'version' | 'demure' | 'woman';
 
-export type ArchetypeId =
-  | 'italian'
-  | 'slavic'
-  | 'french'
-  | 'british'
-  | 'german'
-  | 'chinese'
-  | 'russian';
-
-export type BoardSurface = 'paper' | 'vellum' | 'darkroom';
-
-export type MotifKind =
-  | 'chalk-track'
-  | 'bias-drape'
-  | 'cantilever'
-  | 'water-ripple'
-  | 'pulse-wave'
-  | 'margin-notes'
-  | 'silk-fold'
-  | 'kohl-smudge'
-  | 'sun-stone'
-  | 'frost-facet'
-  | 'ink-stripe'
-  | 'rain-check'
-  | 'bauhaus-grid'
-  | 'jade-wash'
-  | 'velvet-arch';
-
-export type MoodFragment = {
+export type MirrorSticker = {
   id: string;
-  group: 'register' | 'demure' | 'archetype';
+  group: StickerGroup;
   label: string;
-  kicker: string;
+  sub: string;
   cue: string;
-  material: string;
-  poise: string;
-  colors: [string, string, string];
-  motif: MotifKind;
+  shape: StickerShape;
+  bg: string;
+  ink: string;
+  accent: string;
+  /** Default scattered position (% of board) surrounding the Mirror. */
+  homeX: number;
+  homeY: number;
   tilt: number;
+  serial?: string;
 };
 
-export type UserPin = {
+export type PlacedSticker = {
   id: string;
-  kind: 'photo' | 'note';
-  text?: string;
-  imageDataUrl?: string;
+  /** Percentage coordinates on the board (0..100). */
+  x: number;
+  y: number;
   tilt: number;
+  z: number;
+  inMirror: boolean;
+  /** Present only for user-uploaded photo stickers. */
+  photoDataUrl?: string;
+  photoLabel?: string;
 };
 
-export const REGISTERS: MoodFragment[] = [
+export const MIRROR_STICKERS: MirrorSticker[] = [
+  // Top arc — surrounding the Mirror
   {
-    id: 'sporty',
-    group: 'register',
-    label: 'Sporty',
-    kicker: '01 · MOTION',
-    cue: 'sweat-sheen collarbone, windbreaker over bare shoulder',
-    material: 'nylon · court chalk · salt skin',
-    poise: 'unbothered stride, zero apology',
-    colors: ['#e9ece6', '#2e5d56', '#d87b52'],
-    motif: 'chalk-track',
-    tilt: -1.4,
+    id: 'french',
+    group: 'woman',
+    label: 'French',
+    sub: 'FR · 01',
+    cue: 'undone hair, bare lip, effortless contradiction',
+    shape: 'ticket',
+    bg: '#f7f3eb',
+    ink: '#2d2822',
+    accent: '#9d483f',
+    homeX: 14,
+    homeY: 11,
+    tilt: -6,
+    serial: '№ 014',
   },
   {
-    id: 'fashion',
-    group: 'register',
-    label: 'Fashion',
-    kicker: '02 · SILHOUETTE',
-    cue: 'bias-cut silk, wrong-shoe theory, sharp collar',
-    material: 'charmeuse · wool gabardine · lacquer',
-    poise: 'runway nonchalance in a grocery aisle',
-    colors: ['#f2ede3', '#1c1915', '#b94132'],
-    motif: 'bias-drape',
-    tilt: 1.1,
-  },
-  {
-    id: 'architectural',
-    group: 'register',
-    label: 'Architectural',
-    kicker: '03 · STRUCTURE',
-    cue: 'bone structure as concrete, cantilevered lapel',
-    material: 'travertine · raw linen · brushed steel',
-    poise: 'negative space does the talking',
-    colors: ['#ebe7de', '#5f5b52', '#1f2326'],
-    motif: 'cantilever',
-    tilt: -0.6,
-  },
-  {
-    id: 'vulnerability',
-    group: 'register',
-    label: 'Vulnerability',
-    kicker: '04 · OPEN',
-    cue: 'unguarded gaze, damp lashes, soft wrists',
-    material: 'sheer organza · warm milk · thin paper',
-    poise: 'nothing armored, nothing to prove',
-    colors: ['#f6efe8', '#cbb8ac', '#7f6960'],
-    motif: 'water-ripple',
-    tilt: 1.6,
-  },
-  {
-    id: 'physical-emotional',
-    group: 'register',
-    label: 'Physical & Emotional',
-    kicker: '05 · PULSE',
-    cue: 'heartbeat at the throat, warmth before the sentence',
-    material: 'suede · rose clay · skin temperature',
-    poise: 'posture that feels before it speaks',
-    colors: ['#f4e8e2', '#c07c6b', '#4d2b26'],
-    motif: 'pulse-wave',
-    tilt: -1.1,
+    id: 'chinese',
+    group: 'woman',
+    label: 'Chinese',
+    sub: 'CN · 02',
+    cue: 'ink-wash grace, jade stillness, silk collar',
+    shape: 'oval',
+    bg: '#edf2ee',
+    ink: '#24332f',
+    accent: '#6f968b',
+    homeX: 33,
+    homeY: 7,
+    tilt: 3,
   },
   {
     id: 'sexy-brain',
-    group: 'register',
+    group: 'version',
     label: 'Sexy Brain',
-    kicker: '06 · INTELLECT',
-    cue: 'sharp wit in a quiet voice, margin notes at midnight',
-    material: 'fountain ink · tortoise frame · vellum',
-    poise: 'dangerous curiosity, slow smile',
-    colors: ['#eef0ec', '#1e353b', '#00a99f'],
-    motif: 'margin-notes',
-    tilt: 0.9,
+    sub: 'WIT',
+    cue: 'sharp wit in a quiet voice, midnight margin notes',
+    shape: 'seal',
+    bg: '#e9f2f0',
+    ink: '#1f3638',
+    accent: '#4aa39b',
+    homeX: 52,
+    homeY: 6,
+    tilt: -4,
   },
   {
-    id: 'demure',
-    group: 'register',
-    label: 'Demure',
-    kicker: '07 · RESTRAINT',
-    cue: 'lowered eyes, clean hem, gravity in the pause',
-    material: 'matte silk · pearl button · rice paper',
-    poise: 'withholding as magnetism',
-    colors: ['#f5f1e8', '#9c9284', '#2e2923'],
-    motif: 'silk-fold',
-    tilt: -0.8,
+    id: 'italian',
+    group: 'woman',
+    label: 'Italian',
+    sub: 'IT · 03',
+    cue: 'sun-warmed skin, espresso poise, linen & gold',
+    shape: 'ticket',
+    bg: '#f8efe2',
+    ink: '#3a281a',
+    accent: '#c88753',
+    homeX: 71,
+    homeY: 8,
+    tilt: 5,
+    serial: '№ 028',
   },
   {
-    id: 'desperation',
-    group: 'register',
-    label: 'Desperation',
-    kicker: '08 · TENSION',
-    cue: 'smudged kohl at 2 a.m., breathless edge of wanting',
-    material: 'crushed velvet · wet asphalt · red wax',
-    poise: 'raw urgency that breaks the polite frame',
-    colors: ['#261d1c', '#8c2d2d', '#e8d8cc'],
-    motif: 'kohl-smudge',
-    tilt: 1.8,
+    id: 'slavic',
+    group: 'woman',
+    label: 'Slavic',
+    sub: 'SLV',
+    cue: 'high cheekbones, winter frost, folklore gaze',
+    shape: 'stamp',
+    bg: '#eef1f5',
+    ink: '#25313d',
+    accent: '#8295a8',
+    homeX: 88,
+    homeY: 13,
+    tilt: -5,
   },
-];
 
-export const DEMURE_SHADES: MoodFragment[] = [
+  // Left flank
+  {
+    id: 'sporty',
+    group: 'version',
+    label: 'Sporty',
+    sub: 'MOTION',
+    cue: 'sweat-sheen collarbone, unbothered stride',
+    shape: 'ticket',
+    bg: '#edf2ec',
+    ink: '#22352f',
+    accent: '#5c8c78',
+    homeX: 9,
+    homeY: 29,
+    tilt: 4,
+    serial: '№ 009',
+  },
+  {
+    id: 'vulnerability',
+    group: 'version',
+    label: 'Vulnerability',
+    sub: 'OPEN',
+    cue: 'unguarded gaze, damp lashes, soft wrists',
+    shape: 'oval',
+    bg: '#f9f1ec',
+    ink: '#4d3a34',
+    accent: '#cfaea1',
+    homeX: 11,
+    homeY: 47,
+    tilt: -3,
+  },
+  {
+    id: 'architectural',
+    group: 'version',
+    label: 'Architectural',
+    sub: 'LINE',
+    cue: 'bone structure as concrete, cantilevered collar',
+    shape: 'ticket',
+    bg: '#f2eee6',
+    ink: '#2b2824',
+    accent: '#7a7468',
+    homeX: 10,
+    homeY: 65,
+    tilt: -7,
+    serial: '№ 041',
+  },
   {
     id: 'quiet-velvet',
     group: 'demure',
     label: 'Quiet Velvet',
-    kicker: 'DEMURE · I',
-    cue: 'old-library stillness, slow cadence, shadowed collarbone',
-    material: 'dark plum velvet · cedar',
-    poise: 'unhurried, almost inaudible',
-    colors: ['#e8e1df', '#5a4249', '#241a1d'],
-    motif: 'silk-fold',
-    tilt: -1.2,
+    sub: 'DEMURE I',
+    cue: 'old-library stillness, slow cadence',
+    shape: 'slip',
+    bg: '#f1eaec',
+    ink: '#3d2c32',
+    accent: '#8c6b75',
+    homeX: 13,
+    homeY: 82,
+    tilt: 5,
+  },
+
+  // Right flank
+  {
+    id: 'fashion',
+    group: 'version',
+    label: 'Fashion',
+    sub: 'DRAPE',
+    cue: 'bias-cut silk, wrong-shoe theory',
+    shape: 'stamp',
+    bg: '#f7f1e8',
+    ink: '#29231d',
+    accent: '#b85c4f',
+    homeX: 90,
+    homeY: 30,
+    tilt: 6,
+  },
+  {
+    id: 'demure',
+    group: 'version',
+    label: 'Demure',
+    sub: 'STILL',
+    cue: 'lowered eyes, gravity in the pause',
+    shape: 'seal',
+    bg: '#f6f2e9',
+    ink: '#363029',
+    accent: '#a99d8d',
+    homeX: 89,
+    homeY: 48,
+    tilt: -4,
+  },
+  {
+    id: 'desperation',
+    group: 'version',
+    label: 'Desperation',
+    sub: '2 A.M.',
+    cue: 'smudged kohl, breathless edge of wanting',
+    shape: 'seal',
+    bg: '#f3e5e4',
+    ink: '#4d2022',
+    accent: '#a8474a',
+    homeX: 90,
+    homeY: 66,
+    tilt: 7,
+  },
+  {
+    id: 'russian',
+    group: 'woman',
+    label: 'Russian',
+    sub: 'RU · 07',
+    cue: 'snow light, dark velvet, literary intensity',
+    shape: 'seal',
+    bg: '#f4eaec',
+    ink: '#3a1e24',
+    accent: '#94434e',
+    homeX: 86,
+    homeY: 83,
+    tilt: -6,
+  },
+
+  // Bottom arc
+  {
+    id: 'physical-emotional',
+    group: 'version',
+    label: 'Physical & Emotional',
+    sub: 'PULSE',
+    cue: 'heartbeat at the throat, warmth before words',
+    shape: 'slip',
+    bg: '#f9eee8',
+    ink: '#492b24',
+    accent: '#c48372',
+    homeX: 29,
+    homeY: 88,
+    tilt: -2,
   },
   {
     id: 'sharp-porcelain',
     group: 'demure',
     label: 'Sharp Porcelain',
-    kicker: 'DEMURE · II',
-    cue: 'cool poise, iron under silk, immaculate distance',
-    material: 'celadon glaze · crisp poplin',
-    poise: 'polite smile, untouchable spine',
-    colors: ['#eff2ef', '#8ea39b', '#22302c'],
-    motif: 'cantilever',
-    tilt: 0.7,
+    sub: 'DEMURE II',
+    cue: 'cool poise, iron under silk',
+    shape: 'stamp',
+    bg: '#eff4f2',
+    ink: '#243430',
+    accent: '#849e95',
+    homeX: 46,
+    homeY: 89,
+    tilt: 3,
   },
   {
     id: 'warm-ink',
     group: 'demure',
     label: 'Warm Ink',
-    kicker: 'DEMURE · III',
-    cue: 'tea steam, attentive listening, soft-spoken precision',
-    material: 'sumi ink · unbleached cotton',
-    poise: 'gentle presence that anchors the room',
-    colors: ['#f3ede2', '#8f7d67', '#2b241c'],
-    motif: 'jade-wash',
-    tilt: -0.5,
+    sub: 'DEMURE III',
+    cue: 'tea steam, soft-spoken precision',
+    shape: 'oval',
+    bg: '#f6f0e6',
+    ink: '#342c22',
+    accent: '#9a8870',
+    homeX: 61,
+    homeY: 89,
+    tilt: -3,
   },
   {
     id: 'undone-lace',
     group: 'demure',
     label: 'Undone Lace',
-    kicker: 'DEMURE · IV',
+    sub: 'DEMURE IV',
     cue: 'half-tucked collar, shy laugh, bare ankles',
-    material: 'vintage lace · washed linen',
-    poise: 'modesty that accidentally disarms',
-    colors: ['#f7f2ec', '#d5c3b6', '#6b5850'],
-    motif: 'water-ripple',
-    tilt: 1.3,
-  },
-];
-
-export const ARCHETYPES: MoodFragment[] = [
-  {
-    id: 'italian',
-    group: 'archetype',
-    label: 'Italian',
-    kicker: 'TYPE · IT',
-    cue: 'sun-warmed skin, espresso poise, linen & gold',
-    material: 'terracotta · olive silk · 18k hoop',
-    poise: 'unapologetic warmth, effortless cinema',
-    colors: ['#f4ead8', '#c8844c', '#3c2516'],
-    motif: 'sun-stone',
-    tilt: -1.0,
-  },
-  {
-    id: 'slavic',
-    group: 'archetype',
-    label: 'Slavic',
-    kicker: 'TYPE · SLV',
-    cue: 'high cheekbones, winter frost, steel gaze',
-    material: 'silver birch · shearling · cold glass',
-    poise: 'folklore melancholy with sharp edges',
-    colors: ['#eaedf0', '#7e90a1', '#1e2832'],
-    motif: 'frost-facet',
-    tilt: 1.2,
-  },
-  {
-    id: 'french',
-    group: 'archetype',
-    label: 'French',
-    kicker: 'TYPE · FR',
-    cue: 'undone hair, bare lip, trench over nothing planned',
-    material: 'navy wool · newsprint · espresso',
-    poise: 'effortless contradiction, never over-tried',
-    colors: ['#f2efe8', '#3c4959', '#9d382f'],
-    motif: 'ink-stripe',
-    tilt: -0.7,
+    shape: 'oval',
+    bg: '#faf4ee',
+    ink: '#4d3f38',
+    accent: '#d2bfb1',
+    homeX: 74,
+    homeY: 87,
+    tilt: 4,
   },
   {
     id: 'british',
-    group: 'archetype',
+    group: 'woman',
     label: 'British',
-    kicker: 'TYPE · UK',
+    sub: 'UK',
     cue: 'dry wit, rain-damp trench, vintage knit',
-    material: 'tweed · wet slate · moss wool',
-    poise: 'cool understatement, arched eyebrow',
-    colors: ['#e9ece6', '#566958', '#252924'],
-    motif: 'rain-check',
-    tilt: 0.8,
+    shape: 'stamp',
+    bg: '#eef1ec',
+    ink: '#2b332c',
+    accent: '#6f8270',
+    homeX: 21,
+    homeY: 19,
+    tilt: 4,
   },
   {
     id: 'german',
-    group: 'archetype',
+    group: 'woman',
     label: 'German',
-    kicker: 'TYPE · DE',
+    sub: 'DE',
     cue: 'bare face, Bauhaus line, clear-eyed composure',
-    material: 'matte black · concrete · raw silver',
-    poise: 'zero ornament, total clarity',
-    colors: ['#eeede9', '#6e706c', '#161716'],
-    motif: 'bauhaus-grid',
-    tilt: -0.4,
-  },
-  {
-    id: 'chinese',
-    group: 'archetype',
-    label: 'Chinese',
-    kicker: 'TYPE · CN',
-    cue: 'ink-wash grace, jade stillness, modern silk collar',
-    material: 'celadon jade · mulberry silk · pine ink',
-    poise: 'quiet depth, bone-clean silhouette',
-    colors: ['#eff2eb', '#5d8a7e', '#1a2926'],
-    motif: 'jade-wash',
-    tilt: 1.0,
-  },
-  {
-    id: 'russian',
-    group: 'archetype',
-    label: 'Russian',
-    kicker: 'TYPE · RU',
-    cue: 'snow light, dark velvet, literary intensity',
-    material: 'crimson velvet · white frost · antique gold',
-    poise: 'regal bearing with a storm underneath',
-    colors: ['#ece7e4', '#7a2c36', '#191417'],
-    motif: 'velvet-arch',
-    tilt: -1.5,
+    shape: 'ticket',
+    bg: '#f2f1ed',
+    ink: '#252624',
+    accent: '#7c7e79',
+    homeX: 78,
+    homeY: 19,
+    tilt: -4,
+    serial: '№ 004',
   },
 ];
 
-export type MoodPreset = {
-  id: string;
-  label: string;
-  registers: RegisterId[];
-  demureShades: DemureShadeId[];
-  archetypes: ArchetypeId[];
-  surface: BoardSurface;
-};
-
-export const MOOD_PRESETS: MoodPreset[] = [
-  {
-    id: 'born-natural',
-    label: 'Born Natural',
-    registers: ['architectural', 'sexy-brain', 'demure', 'vulnerability'],
-    demureShades: ['sharp-porcelain'],
-    archetypes: ['french', 'chinese'],
-    surface: 'paper',
-  },
-  {
-    id: 'midnight-piste',
-    label: '2 a.m. Piste',
-    registers: ['fashion', 'desperation', 'physical-emotional'],
-    demureShades: ['quiet-velvet'],
-    archetypes: ['italian', 'russian'],
-    surface: 'darkroom',
-  },
-  {
-    id: 'court-to-salon',
-    label: 'Court to Salon',
-    registers: ['sporty', 'architectural', 'sexy-brain'],
-    demureShades: ['warm-ink'],
-    archetypes: ['german', 'british'],
-    surface: 'vellum',
-  },
-  {
-    id: 'winter-lace',
-    label: 'Winter Lace',
-    registers: ['vulnerability', 'demure', 'desperation'],
-    demureShades: ['undone-lace'],
-    archetypes: ['slavic', 'french'],
-    surface: 'vellum',
-  },
-];
-
-export type BeautySynthesis = {
-  formula: string;
-  palette: string[];
-  poiseLine: string;
-  pisteLine: string;
-  materials: string[];
-  fragments: MoodFragment[];
-};
-
-export function synthesizeNaturalBeauty(
-  registers: RegisterId[],
-  demureShades: DemureShadeId[],
-  archetypes: ArchetypeId[],
-): BeautySynthesis {
-  const regItems = REGISTERS.filter((r) => registers.includes(r.id as RegisterId));
-  const demItems = DEMURE_SHADES.filter((d) => demureShades.includes(d.id as DemureShadeId));
-  const archItems = ARCHETYPES.filter((a) => archetypes.includes(a.id as ArchetypeId));
-  const fragments = [...archItems, ...regItems, ...demItems];
-
-  const archText = archItems.map((a) => a.label).join(' × ');
-  const regText = regItems.map((r) => r.label).join(' + ');
-  const demText = demItems.length > 0 ? `(${demItems.map((d) => d.label).join(', ')})` : '';
-  const parts = [archText, [regText, demText].filter(Boolean).join(' ')].filter(Boolean);
-  const formula = parts.length > 0 ? parts.join(' · ') : 'Uncomposed — pick fragments to distill';
-
-  const paletteSet: string[] = [];
-  for (const f of fragments) {
-    for (const c of f.colors) {
-      if (!paletteSet.includes(c)) paletteSet.push(c);
-      if (paletteSet.length >= 6) break;
-    }
-    if (paletteSet.length >= 6) break;
-  }
-  const palette = paletteSet.length > 0 ? paletteSet : ['#fbfaf6', '#e8e2d5', '#00a99f', '#14110c'];
-
-  const hasTension = registers.includes('desperation') || registers.includes('vulnerability');
-  const hasEdge = registers.includes('architectural') || registers.includes('sexy-brain') || registers.includes('fashion');
-  const hasRestraint = registers.includes('demure') || demItems.length > 0;
-  const hasMotion = registers.includes('sporty') || registers.includes('physical-emotional');
-
-  let poiseLine = 'Natural beauty starts where performance stops.';
-  if (hasRestraint && hasTension) {
-    poiseLine = 'Still surface, high voltage underneath — the contrast is the charm.';
-  } else if (hasEdge && hasMotion) {
-    poiseLine = 'Clean line in motion: nothing stiff, nothing accidental.';
-  } else if (hasEdge && hasRestraint) {
-    poiseLine = 'Precision held back by one breath — intellect wearing silk.';
-  } else if (hasTension && hasMotion) {
-    poiseLine = 'Alive in the room before a word is spoken.';
-  } else if (fragments.length > 0) {
-    poiseLine = fragments[0].poise + '.';
-  }
-
-  const pisteCues = fragments.slice(0, 3).map((f) => f.cue);
-  const pisteLine =
-    pisteCues.length > 0
-      ? pisteCues.join(' / ')
-      : 'Mix archetypes, registers, and shades of demure to read the piste.';
-
-  const materials = Array.from(
-    new Set(
-      fragments
-        .flatMap((f) => f.material.split('·').map((s) => s.trim()))
-        .filter(Boolean),
-    ),
-  ).slice(0, 6);
-
-  return { formula, palette, poiseLine, pisteLine, materials, fragments };
+export function getStickerById(id: string): MirrorSticker | undefined {
+  return MIRROR_STICKERS.find((s) => s.id === id);
 }
 
-/**
- * Renders the current mood board into a downloadable PNG proof sheet.
- */
-export async function renderMoodboardPng(
-  synthesis: BeautySynthesis,
-  surface: BoardSurface,
-  userPins: UserPin[],
-): Promise<string> {
-  const width = 1400;
-  const cols = 3;
-  const totalItems = synthesis.fragments.length + userPins.length;
-  const rows = Math.max(1, Math.ceil(totalItems / cols));
-  const cardW = 390;
-  const cardH = 260;
-  const gap = 36;
-  const headerH = 190;
-  const footerH = 190;
-  const height = headerH + rows * (cardH + gap) + footerH;
+/** True when a percentage coordinate (x, y) sits inside the central oval Mirror. */
+export function isInsideMirror(x: number, y: number): boolean {
+  const cx = 50;
+  const cy = 50;
+  const rx = 25;
+  const ry = 31;
+  const dx = (x - cx) / rx;
+  const dy = (y - cy) / ry;
+  return dx * dx + dy * dy <= 1.05;
+}
 
+/** Initial board: all 19 tickets/stickers surrounding the Mirror, with 3 softly resting inside to invite play. */
+export function createInitialPlacements(): PlacedSticker[] {
+  const starterInMirror: Record<string, { x: number; y: number; tilt: number }> = {
+    french: { x: 43, y: 39, tilt: -5 },
+    demure: { x: 57, y: 46, tilt: 4 },
+    vulnerability: { x: 47, y: 55, tilt: -2 },
+  };
+  return MIRROR_STICKERS.map((s, idx) => {
+    const start = starterInMirror[s.id];
+    if (start) {
+      return { id: s.id, x: start.x, y: start.y, tilt: start.tilt, z: 10 + idx, inMirror: true };
+    }
+    return { id: s.id, x: s.homeX, y: s.homeY, tilt: s.tilt, z: idx + 1, inMirror: false };
+  });
+}
+
+export type MirrorReflection = {
+  names: string[];
+  whisper: string;
+  palette: string[];
+  auraA: string;
+  auraB: string;
+};
+
+export function reflectMirror(placed: PlacedSticker[]): MirrorReflection {
+  const active = placed
+    .filter((p) => p.inMirror)
+    .sort((a, b) => a.z - b.z)
+    .map((p) => getStickerById(p.id))
+    .filter((s): s is MirrorSticker => Boolean(s));
+
+  const names = active.map((s) => s.label);
+  const palette = Array.from(new Set(active.map((s) => s.accent))).slice(0, 6);
+  const auraA = active[0]?.bg ?? '#fffdf8';
+  const auraB = active[1]?.accent ?? active[0]?.accent ?? '#d7cfc2';
+
+  const ids = new Set(active.map((s) => s.id));
+  const hasTension = ids.has('desperation') || ids.has('vulnerability');
+  const hasDemure =
+    ids.has('demure') ||
+    ids.has('quiet-velvet') ||
+    ids.has('sharp-porcelain') ||
+    ids.has('warm-ink') ||
+    ids.has('undone-lace');
+  const hasMind = ids.has('sexy-brain') || ids.has('architectural');
+  const hasMotion = ids.has('sporty') || ids.has('physical-emotional');
+
+  let whisper = 'drag tickets & stickers into the Mirror';
+  if (active.length === 0) {
+    whisper = 'drag tickets & stickers into the Mirror';
+  } else if (hasDemure && hasTension) {
+    whisper = 'still surface, soft voltage underneath — born natural beautiful.';
+  } else if (hasMind && hasDemure) {
+    whisper = 'quiet intellect held in milk and silk.';
+  } else if (hasMotion && hasTension) {
+    whisper = 'alive in the room before a single word.';
+  } else if (active.length === 1) {
+    whisper = active[0].cue + '.';
+  } else {
+    whisper = `${active[0].cue} · ${active[active.length - 1].cue}.`;
+  }
+
+  return { names, whisper, palette, auraA, auraB };
+}
+
+/** Exports the current soft milk board + Mirror + placed tickets/stickers to a PNG. */
+export async function renderMirrorPng(
+  placed: PlacedSticker[],
+  reflection: MirrorReflection,
+): Promise<string> {
+  const W = 1400;
+  const H = 980;
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = W;
+  canvas.height = H;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
 
-  const bg =
-    surface === 'darkroom' ? '#171513' : surface === 'vellum' ? '#f3efe6' : '#fbfaf6';
-  const ink = surface === 'darkroom' ? '#f4efe6' : '#14110c';
-  const muted = surface === 'darkroom' ? 'rgba(244,239,230,0.62)' : 'rgba(20,17,12,0.58)';
+  // Soft milk gradient background
+  const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.48, 40, W * 0.5, H * 0.5, W * 0.65);
+  bgGrad.addColorStop(0, '#fffdf9');
+  bgGrad.addColorStop(0.6, '#faf5ec');
+  bgGrad.addColorStop(1, '#f1e9dc');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
 
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, width, height);
+  // Header whisper
+  ctx.fillStyle = 'rgba(42, 36, 29, 0.52)';
+  ctx.font = '500 14px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('JE NE SAIS QUOI · THE MIRROR', W / 2, 46);
 
-  // Subtle proof-sheet registration ticks
-  ctx.strokeStyle = surface === 'darkroom' ? 'rgba(244,239,230,0.16)' : 'rgba(20,17,12,0.14)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(36, 36, width - 72, height - 72);
+  ctx.fillStyle = '#241f19';
+  ctx.font = '500 22px "Nunito", system-ui, sans-serif';
+  ctx.fillText('woman. woman. woman. you are born natural beautiful.', W / 2, 78);
 
-  // Header
-  ctx.fillStyle = '#00a99f';
-  ctx.font = '600 16px "JetBrains Mono", monospace';
-  ctx.fillText('JE NE SAIS QUOI · TASTE & STYLE MOOD BOARD', 72, 86);
+  // Central oval Mirror
+  const cx = W * 0.5;
+  const cy = H * 0.52;
+  const rx = W * 0.23;
+  const ry = H * 0.34;
 
-  ctx.fillStyle = ink;
-  ctx.font = '600 38px "Nunito", system-ui, sans-serif';
-  ctx.fillText('woman. woman. woman. born natural beautiful.', 72, 134);
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  const mirrorGrad = ctx.createRadialGradient(cx - rx * 0.2, cy - ry * 0.25, 20, cx, cy, ry * 1.1);
+  mirrorGrad.addColorStop(0, '#ffffff');
+  mirrorGrad.addColorStop(0.55, reflection.auraA);
+  mirrorGrad.addColorStop(1, '#ede6da');
+  ctx.fillStyle = mirrorGrad;
+  ctx.shadowColor = 'rgba(42, 36, 29, 0.10)';
+  ctx.shadowBlur = 36;
+  ctx.shadowOffsetY = 14;
+  ctx.fill();
+  ctx.restore();
 
-  ctx.fillStyle = muted;
-  ctx.font = '400 18px "JetBrains Mono", monospace';
-  ctx.fillText(synthesis.formula.slice(0, 92), 72, 166);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(42, 36, 29, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 
-  // Load any user photos first
-  const loadedImages = new Map<string, HTMLImageElement>();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx - 10, ry - 10, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Load any user photo stickers
+  const photoMap = new Map<string, HTMLImageElement>();
   await Promise.all(
-    userPins
-      .filter((p) => p.kind === 'photo' && p.imageDataUrl)
+    placed
+      .filter((p) => p.photoDataUrl)
       .map(
-        (pin) =>
+        (p) =>
           new Promise<void>((resolve) => {
             const img = new Image();
             img.onload = () => {
-              loadedImages.set(pin.id, img);
+              photoMap.set(p.id, img);
               resolve();
             };
             img.onerror = () => resolve();
-            img.src = pin.imageDataUrl!;
+            img.src = p.photoDataUrl!;
           }),
       ),
   );
 
-  // Draw pinned fragments
-  const allEntries: Array<{ type: 'frag'; item: MoodFragment } | { type: 'pin'; item: UserPin }> = [
-    ...synthesis.fragments.map((item) => ({ type: 'frag' as const, item })),
-    ...userPins.map((item) => ({ type: 'pin' as const, item })),
-  ];
-
-  allEntries.forEach((entry, idx) => {
-    const col = idx % cols;
-    const row = Math.floor(idx / cols);
-    const x = 72 + col * (cardW + gap);
-    const y = headerH + row * (cardH + gap);
-
+  // Draw placed items in z-order (only Mirror items + gently faded rim items)
+  const ordered = [...placed].sort((a, b) => a.z - b.z);
+  for (const item of ordered) {
+    const px = (item.x / 100) * W;
+    const py = 90 + (item.y / 100) * (H - 160);
     ctx.save();
-    ctx.translate(x + cardW / 2, y + cardH / 2);
-    const tiltRad = ((entry.item.tilt || 0) * Math.PI) / 180;
-    ctx.rotate(tiltRad);
-    ctx.translate(-cardW / 2, -cardH / 2);
+    ctx.translate(px, py);
+    ctx.rotate((item.tilt * Math.PI) / 180);
+    ctx.globalAlpha = item.inMirror ? 1 : 0.72;
 
-    // Paper shadow
-    ctx.fillStyle = surface === 'darkroom' ? 'rgba(0,0,0,0.45)' : 'rgba(20,17,12,0.08)';
-    ctx.fillRect(6, 8, cardW, cardH);
-
-    // Card fill
-    ctx.fillStyle = surface === 'darkroom' ? '#23201d' : '#fffdf8';
-    ctx.fillRect(0, 0, cardW, cardH);
-    ctx.strokeStyle = surface === 'darkroom' ? 'rgba(244,239,230,0.16)' : 'rgba(20,17,12,0.14)';
-    ctx.strokeRect(0, 0, cardW, cardH);
-
-    if (entry.type === 'frag') {
-      const f = entry.item;
-      // 3-tone swatch band
-      ctx.fillStyle = f.colors[0];
-      ctx.fillRect(18, 18, cardW - 36, 94);
-      ctx.fillStyle = f.colors[1];
-      ctx.fillRect(18, 18, (cardW - 36) * 0.42, 94);
-      ctx.fillStyle = f.colors[2];
-      ctx.fillRect(18 + (cardW - 36) * 0.42, 18, 22, 94);
-
-      ctx.fillStyle = muted;
-      ctx.font = '500 13px "JetBrains Mono", monospace';
-      ctx.fillText(f.kicker, 18, 138);
-
-      ctx.fillStyle = ink;
-      ctx.font = '600 24px "Nunito", system-ui, sans-serif';
-      ctx.fillText(f.label, 18, 168);
-
-      ctx.fillStyle = muted;
-      ctx.font = '400 15px "Nunito", system-ui, sans-serif';
-      const cueLine = f.cue.length > 44 ? `${f.cue.slice(0, 43)}…` : f.cue;
-      ctx.fillText(cueLine, 18, 198);
-
-      ctx.font = '400 13px "JetBrains Mono", monospace';
-      ctx.fillText(f.material.slice(0, 42), 18, 232);
-    } else if (entry.item.kind === 'photo') {
-      const img = loadedImages.get(entry.item.id);
+    if (item.photoDataUrl) {
+      const img = photoMap.get(item.id);
+      const pw = 126;
+      const ph = 142;
+      ctx.fillStyle = '#fffdf9';
+      ctx.shadowColor = 'rgba(42,36,29,0.14)';
+      ctx.shadowBlur = 14;
+      ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
+      ctx.shadowBlur = 0;
       if (img) {
-        const scale = Math.min((cardW - 36) / img.naturalWidth, (cardH - 64) / img.naturalHeight);
+        const scale = Math.min((pw - 16) / img.naturalWidth, (ph - 34) / img.naturalHeight);
         const dw = img.naturalWidth * scale;
         const dh = img.naturalHeight * scale;
-        ctx.drawImage(img, 18 + (cardW - 36 - dw) / 2, 18 + (cardH - 64 - dh) / 2, dw, dh);
+        ctx.drawImage(img, -dw / 2, -ph / 2 + 8 + (ph - 34 - dh) / 2, dw, dh);
       }
-      ctx.fillStyle = muted;
-      ctx.font = '500 13px "JetBrains Mono", monospace';
-      ctx.fillText(entry.item.text || 'PINNED PHOTO', 18, cardH - 18);
-    } else {
-      ctx.fillStyle = '#00a99f';
-      ctx.font = '600 13px "JetBrains Mono", monospace';
-      ctx.fillText('PERSONAL NOTE', 22, 42);
-      ctx.fillStyle = ink;
-      ctx.font = '500 22px "Nunito", system-ui, sans-serif';
-      ctx.fillText((entry.item.text || '').slice(0, 34), 22, 118);
+      ctx.restore();
+      continue;
     }
 
+    const s = getStickerById(item.id);
+    if (!s) {
+      ctx.restore();
+      continue;
+    }
+
+    ctx.shadowColor = 'rgba(42, 36, 29, 0.12)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+
+    if (s.shape === 'seal') {
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fillStyle = s.bg;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = s.accent;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else if (s.shape === 'oval') {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 68, 30, 0, 0, Math.PI * 2);
+      ctx.fillStyle = s.bg;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    } else {
+      const w = 136;
+      const h = 48;
+      ctx.fillStyle = s.bg;
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(42,36,29,0.14)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-w / 2, -h / 2, w, h);
+    }
+
+    ctx.fillStyle = s.accent;
+    ctx.beginPath();
+    ctx.arc(0, -11, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = s.ink;
+    ctx.font = '600 14px "Nunito", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(s.label, 0, 8);
+
     ctx.restore();
-  });
+  }
 
-  // Footer receipt strip
-  const fy = height - footerH + 26;
-  ctx.strokeStyle = surface === 'darkroom' ? 'rgba(244,239,230,0.2)' : 'rgba(20,17,12,0.18)';
-  ctx.beginPath();
-  ctx.moveTo(72, fy);
-  ctx.lineTo(width - 72, fy);
-  ctx.stroke();
-
-  // Palette swatches
-  synthesis.palette.forEach((hex, i) => {
-    ctx.fillStyle = hex;
-    ctx.fillRect(72 + i * 44, fy + 24, 34, 34);
-    ctx.strokeStyle = surface === 'darkroom' ? 'rgba(244,239,230,0.22)' : 'rgba(20,17,12,0.18)';
-    ctx.strokeRect(72 + i * 44, fy + 24, 34, 34);
-  });
-
-  ctx.fillStyle = ink;
-  ctx.font = '600 20px "Nunito", system-ui, sans-serif';
-  ctx.fillText(synthesis.poiseLine.slice(0, 86), 72, fy + 92);
-
-  ctx.fillStyle = muted;
-  ctx.font = '400 14px "JetBrains Mono", monospace';
-  ctx.fillText(`aileena.xyz/tools/je-ne-sais-quoi · ${synthesis.materials.join(' · ')}`, 72, fy + 124);
+  // Footer reflection line
+  ctx.fillStyle = 'rgba(36, 31, 25, 0.68)';
+  ctx.font = 'italic 17px "Nunito", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(reflection.whisper, W / 2, H - 36);
 
   return canvas.toDataURL('image/png');
 }

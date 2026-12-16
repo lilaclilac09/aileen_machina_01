@@ -72,15 +72,10 @@ function ToolCover({
         <div className="tools-lab-cover-css" aria-hidden>
           {tool.slug === 'je-ne-sais-quoi' ? (
             <div className="tools-lab-jnsq">
-              <span>WOMAN · NATURAL BEAUTIFUL</span>
-              <span>TASTE · PISTE · DEMURE</span>
-              <span className="tools-lab-jnsq-swatches">
-                <i style={{ background: '#f2ede3' }} />
-                <i style={{ background: '#5d8a7e' }} />
-                <i style={{ background: '#c8844c' }} />
-                <i style={{ background: '#8c2d2d' }} />
-                <i style={{ background: '#14110c' }} />
-              </span>
+              <span className="tools-lab-jnsq-mirror">the Mirror</span>
+              <span className="tools-lab-jnsq-tag tools-lab-jnsq-tag--a">French</span>
+              <span className="tools-lab-jnsq-tag tools-lab-jnsq-tag--b">Demure</span>
+              <span className="tools-lab-jnsq-tag tools-lab-jnsq-tag--c">Sexy Brain</span>
             </div>
           ) : null}
           {tool.slug === 'cafe-cursor' ? (
