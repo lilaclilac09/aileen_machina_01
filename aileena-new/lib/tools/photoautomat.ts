@@ -1,4 +1,5 @@
 /** Berlin Photoautomat print: vertical four-strip, local canvas only. */
+import { shapeFaces, type Face } from './photoautomatFaces';
 
 export const SHOT_COUNT = 4;
 export const STRIP_WIDTH = 640;
@@ -536,8 +537,8 @@ export function simulationFrame(
   return canvas;
 }
 
-/** Fixed booth mask: use the same mirrored viewfinder coordinates on paper. */
-export function paintPurikura(ctx: CanvasRenderingContext2D, cat: boolean) {
+/** Keep the border on the paper and fit each mask to its sitter. */
+export function paintPurikura(ctx: CanvasRenderingContext2D, cat: boolean, faces: Face[] = []) {
   const { width, height } = ctx.canvas;
   ctx.save();
   ctx.scale(width / 500, height / 500);
@@ -576,8 +577,33 @@ export function paintPurikura(ctx: CanvasRenderingContext2D, cat: boolean) {
   jewel(109, 456, 20, true);
   jewel(443, 76, 24, true);
 
-  ctx.translate(250, cat ? 211 : 285);
-  if (cat) ctx.scale(0.78, 0.78);
+  if (cat) {
+    ctx.translate(250, 211);
+    ctx.scale(0.78, 0.78);
+    paintMask(ctx, jewel, true);
+    jewel(0, 0, 17, true);
+  } else {
+    const unit = 500 / width;
+    for (const face of faces) {
+      const scale = face.eyeSpan * unit / 120;
+      ctx.save();
+      ctx.translate(face.x * unit, face.y * unit);
+      ctx.rotate(face.angle);
+      ctx.scale(scale, scale);
+      ctx.translate(0, 56);
+      paintMask(ctx, jewel, false);
+      ctx.restore();
+      jewel(face.noseX * unit, face.noseY * unit, 15 * scale, true);
+    }
+  }
+  ctx.restore();
+}
+
+function paintMask(
+  ctx: CanvasRenderingContext2D,
+  jewel: (x: number, y: number, radius: number) => void,
+  cat: boolean,
+) {
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.scale(side, 1);
@@ -621,20 +647,19 @@ export function paintPurikura(ctx: CanvasRenderingContext2D, cat: boolean) {
     }
     ctx.restore();
   }
-  jewel(0, 0, 17, true);
-  ctx.restore();
 }
 
-export function printFrame(raw: HTMLCanvasElement, filter: PhotoFilterId, cat: boolean) {
+export function printFrame(raw: HTMLCanvasElement, filter: PhotoFilterId, cat: boolean, faces: Face[] = []) {
   const frame = document.createElement('canvas');
   frame.width = raw.width;
   frame.height = raw.height;
   const ctx = frame.getContext('2d')!;
   ctx.drawImage(raw, 0, 0);
   const image = ctx.getImageData(0, 0, frame.width, frame.height);
+  if (filter === 'y2k') shapeFaces(image, faces);
   applyPhotoFilter(image.data, frame.width, frame.height, filter);
   ctx.putImageData(image, 0, 0);
-  if (filter === 'y2k') paintPurikura(ctx, cat);
+  if (filter === 'y2k') paintPurikura(ctx, cat, faces);
   return frame;
 }
 
