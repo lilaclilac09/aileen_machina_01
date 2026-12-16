@@ -116,14 +116,41 @@ async function runBrowser(checks: Check[]): Promise<void> {
     await page.screenshot({ path: join(OUT_DIR, '02-sound-full-page.png'), fullPage: true });
     await carousel.screenshot({ path: join(OUT_DIR, '03-deck-carousel-closeup.png') });
 
-    // Display order is chronological (oldest first). Append-only; do not reverse.
+    // Display order is most-recently-added upfront (newest first), deduplicated.
     const expectedTracks = allDeckTracks();
     const expected = expectedTracks.length;
     const titles: string[] = [];
+    const seenIds: string[] = [];
+
+    const firstId = (await page.getByTestId('dj-carousel-active-id').getAttribute('data-track-id')) || '';
+    checks.push({
+      name: 'most recently added track is upfront',
+      ok: firstId === expectedTracks[0]?.id,
+      detail: `${firstId} (expected ${expectedTracks[0]?.id})`,
+    });
+
+    // Smooth controlled wheel scroll: one horizontal wheel gesture advances by exactly 1 card.
+    const box = await carousel.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, box.y + 80);
+      await page.mouse.wheel(120, 0);
+      await page.waitForTimeout(350);
+      const afterWheel = (await page.getByTestId('dj-carousel-active-id').getAttribute('data-track-id')) || '';
+      checks.push({
+        name: 'horizontal wheel advances smoothly by exactly 1 card',
+        ok: afterWheel === expectedTracks[1]?.id,
+        detail: `${firstId} -> ${afterWheel} (expected ${expectedTracks[1]?.id})`,
+      });
+      // Step back to index 0 before full walkthrough
+      await carousel.locator('button').filter({ hasText: '‹' }).click();
+      await page.waitForTimeout(350);
+    }
 
     for (let i = 0; i < expected; i++) {
       const detail = await carousel.locator('span').filter({ hasText: ' BPM · ' }).innerText();
       titles.push(detail.split(' · ')[0]?.trim() ?? '');
+      const activeId = (await page.getByTestId('dj-carousel-active-id').getAttribute('data-track-id')) || '';
+      seenIds.push(activeId);
 
       const loaded = await carousel
         .locator('[data-dj-set-card] img')
@@ -138,9 +165,16 @@ async function runBrowser(checks: Check[]): Promise<void> {
 
       if (i < expected - 1) {
         await carousel.locator('button').filter({ hasText: '›' }).click();
-        await page.waitForTimeout(700);
+        await page.waitForTimeout(120);
       }
     }
+
+    const uniqueSeen = new Set(seenIds);
+    checks.push({
+      name: 'carousel has no duplicate track IDs',
+      ok: uniqueSeen.size === seenIds.length,
+      detail: `${uniqueSeen.size} unique / ${seenIds.length} total`,
+    });
 
     checks.push({
       name: 'deck carousel track count',
@@ -215,17 +249,19 @@ const ARTIFACTS = [
 
 function checkChronologicalSource(): Check[] {
   const head = DJ_SET_TRACKS.slice(0, CURATED_CHRONO_HEAD.length).map((t) => t.id);
-  const carouselSrc = readFileSync(join(process.cwd(), 'components/TrackLibraryBrowser.tsx'), 'utf8');
   const stationSrc = readFileSync(join(process.cwd(), 'components/DJStation.tsx'), 'utf8');
-  const addmusic = readFileSync(join(process.cwd(), '..', '.claude', 'commands', 'addmusic.md'), 'utf8');
   const setlist = JSON.parse(
     readFileSync(join(process.cwd(), 'public', 'dj-set', 'setlist.json'), 'utf8'),
   ) as { tracks: Array<{ id: string }> };
   const setlistIds = setlist.tracks.map((t) => t.id);
   const curatedIds = DJ_SET_TRACKS.map((t) => t.id);
+  const deckTracks = allDeckTracks();
+  const deckIds = deckTracks.map((t) => t.id);
+  const rawLibraryIds = DECK_LIBRARY_TRACKS.map((t) => t.id);
+  const newestSourceId = DECK_LIBRARY_TRACKS[DECK_LIBRARY_TRACKS.length - 1]?.id;
   return [
     {
-      name: 'curated set chronological head (oldest first)',
+      name: 'curated set source head stays append-only',
       ok: head.join() === CURATED_CHRONO_HEAD.join(),
       detail: head.join(' · '),
     },
@@ -235,17 +271,18 @@ function checkChronologicalSource(): Check[] {
       detail: setlistIds.join(' · '),
     },
     {
-      name: 'carousel does not reverse for newest-first',
-      ok: !/reverseCarousel/.test(carouselSrc) && !/\.reverse\(\)/.test(carouselSrc),
-      detail: /reverseCarousel/.test(carouselSrc) ? 'reverseCarousel still present' : 'ok',
+      name: 'most recently added track is upfront in allDeckTracks()',
+      ok: deckIds[0] === newestSourceId,
+      detail: `first=${deckIds[0]} (expected ${newestSourceId})`,
+    },
+    {
+      name: 'no duplicate track IDs in DECK_LIBRARY_TRACKS or allDeckTracks()',
+      ok: new Set(rawLibraryIds).size === rawLibraryIds.length && new Set(deckIds).size === deckIds.length,
+      detail: `library=${new Set(rawLibraryIds).size}/${rawLibraryIds.length} carousel=${new Set(deckIds).size}/${deckIds.length}`,
     },
     {
       name: 'DJStation does not pass reverseCarousel',
       ok: !/reverseCarousel/.test(stationSrc),
-    },
-    {
-      name: 'addmusic appends (does not prepend / newest-first)',
-      ok: /Append the entry/.test(addmusic) && /oldest first/.test(addmusic) && !/newest-first/.test(addmusic),
     },
     ...checkFourLovers04Source(),
     ...checkCowboyBebopSpotifySource(),

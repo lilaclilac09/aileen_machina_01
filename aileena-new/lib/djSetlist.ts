@@ -259,9 +259,18 @@ export function djSetToDeckTracks(): DeckTrack[] {
 }
 
 /**
- * Everything shown in the /sound deck carousel, chronological:
- * handoff set (oldest first) then library (oldest first). Newest track is last.
+ * Everything shown in the /sound deck carousel, most recently added upfront
+ * (newest first), with duplicate track IDs automatically dropped.
+ * Source arrays remain append-only so /addmusic appends at the end.
  */
 export function allDeckTracks(): DeckTrack[] {
-  return [...djSetToDeckTracks(), ...DECK_LIBRARY_TRACKS];
+  const combined = [...djSetToDeckTracks(), ...DECK_LIBRARY_TRACKS].reverse();
+  const seen = new Set<string>();
+  const deduped: DeckTrack[] = [];
+  for (const track of combined) {
+    if (seen.has(track.id)) continue;
+    seen.add(track.id);
+    deduped.push(track);
+  }
+  return deduped;
 }

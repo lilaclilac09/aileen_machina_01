@@ -587,13 +587,16 @@ function PlaylistCarousel({
 
       e.preventDefault();
       const now = performance.now();
-      if (now < wheelCooldownRef.current) return;
+      if (now < wheelCooldownRef.current) {
+        wheelAccumRef.current = 0;
+        return;
+      }
 
       wheelAccumRef.current += delta;
-      if (Math.abs(wheelAccumRef.current) >= 44) {
+      if (Math.abs(wheelAccumRef.current) >= 48) {
         const stepDir = wheelAccumRef.current > 0 ? 1 : -1;
         wheelAccumRef.current = 0;
-        wheelCooldownRef.current = now + 160;
+        wheelCooldownRef.current = now + 320;
         setActiveIdx(Math.max(0, Math.min(max, cur + stepDir)));
       }
     };
@@ -630,7 +633,9 @@ function PlaylistCarousel({
     const rawDx = e.clientX - ptrStartX.current;
     const idx = activeIdxRef.current;
     const atEdge = (idx === 0 && rawDx > 0) || (idx === tracksLenRef.current - 1 && rawDx < 0);
-    const dx = atEdge ? rawDx * 0.25 : rawDx;
+    const damped = atEdge ? rawDx * 0.25 : rawDx;
+    const maxPull = SPACING * 0.9;
+    const dx = Math.max(-maxPull, Math.min(maxPull, damped));
     const dt = Math.max(1, now - lastMoveT.current);
     velocityX.current = (dx - dragX.current) / dt;
     dragX.current = dx;
@@ -641,14 +646,11 @@ function PlaylistCarousel({
   function finishDrag() {
     if (finePointer || ptrStartX.current === null) return;
     const dx = dragX.current;
-    const flick = velocityX.current * 180; // px-ish impulse
+    const flick = velocityX.current * 140; // gentle impulse, capped to 1 card
     const travel = dx + flick;
     const idx = activeIdxRef.current;
-    if (Math.abs(travel) > 48) {
-      const steps = Math.max(1, Math.min(4, Math.round(Math.abs(travel) / SPACING)));
-      const dir = travel < 0 ? 1 : -1;
-      setActiveIdx(Math.max(0, Math.min(tracksLenRef.current - 1, idx + dir * steps)));
-    }
+    if (travel < -44 && idx < tracksLenRef.current - 1) setActiveIdx(idx + 1);
+    else if (travel > 44 && idx > 0) setActiveIdx(idx - 1);
     ptrStartX.current = null;
     dragX.current = 0;
     velocityX.current = 0;
@@ -801,7 +803,7 @@ function PlaylistCarousel({
                   transform: `translateX(calc(-50% + ${tx}px)) translateY(-50%) scale(${scale})`,
                   transition: isDragging
                     ? 'none'
-                    : 'transform 0.34s cubic-bezier(0.22,1,0.36,1), opacity 0.28s ease',
+                    : 'transform 0.42s cubic-bezier(0.22,1,0.36,1), opacity 0.34s ease',
                   zIndex, opacity,
                   cursor: finePointer
                     ? (rel === 0 ? 'grab' : 'pointer')
