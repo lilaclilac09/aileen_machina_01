@@ -129,15 +129,20 @@ async function runBrowser(checks: Check[]): Promise<void> {
       detail: `${firstId} (expected ${expectedTracks[0]?.id})`,
     });
 
-    // Smooth controlled wheel scroll: one horizontal wheel gesture advances by exactly 1 card.
+    // Smooth controlled wheel scroll: one trackpad horizontal inertia burst (~800ms decaying stream)
+    // must advance by exactly 1 card — never runaway multi-card jumps.
     const box = await carousel.boundingBox();
     if (box) {
       await page.mouse.move(box.x + box.width / 2, box.y + 80);
-      await page.mouse.wheel(120, 0);
-      await page.waitForTimeout(350);
+      const inertiaDeltas = [55, 48, 42, 36, 30, 25, 22, 18, 16, 14, 12, 11, 10, 9, 8, 7, 6, 5, 5, 4, 4, 3, 3];
+      for (const dx of inertiaDeltas) {
+        await page.mouse.wheel(dx, 0);
+        await page.waitForTimeout(35);
+      }
+      await page.waitForTimeout(300);
       const afterWheel = (await page.getByTestId('dj-carousel-active-id').getAttribute('data-track-id')) || '';
       checks.push({
-        name: 'horizontal wheel advances smoothly by exactly 1 card',
+        name: 'trackpad inertia burst advances smoothly by exactly 1 card',
         ok: afterWheel === expectedTracks[1]?.id,
         detail: `${firstId} -> ${afterWheel} (expected ${expectedTracks[1]?.id})`,
       });

@@ -30,6 +30,27 @@ pending owner approval
 
 ---
 
+## #2 — realistic trackpad inertia test for carousel verifiers
+
+```txt
+proposed rule:
+Any carousel scroll/swipe verifier must test a multi-event decaying trackpad inertia stream (~800ms), not a single synthetic wheel event, and assert exactly 1 card advance per flick.
+
+reason:
+2026-12-16 (71a1c5c / ops/lessons/2026-12-16-carousel-inertia-and-pr-gate.md): a single wheel(120, 0) check passed while a real trackpad flick jumped 1/66 -> 3/66 due to trailing macOS inertia after a 320ms cooldown.
+
+suggested file:
+QA.md (Sound / DJ carousel verification)
+
+risk:
+adds ~1s to `pnpm verify:sound`. Prevents runaway multi-card jumps on real trackpads.
+
+status:
+pending owner approval
+```
+
+---
+
 ## How to add a row
 
 Copy the block. Next id = last `#n` + 1. Keep `status: pending owner approval` until Aileen marks it.
