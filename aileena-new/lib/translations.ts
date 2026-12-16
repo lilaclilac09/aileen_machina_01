@@ -65,6 +65,14 @@ export const t = {
       verdictLabel: 'current verdict',
       labNote: 'Not every tool deserves to become a product. Some are just receipts from a workflow.',
       items: {
+        'je-ne-sais-quoi': {
+          tag: 'TASTE',
+          title: 'Je ne sais quoi',
+          body: 'woman. woman. woman. you are born natural beautiful — taste & style mood board.',
+          why: 'Literally "I don\'t know what", that mysterious, unnameable beauty or charm.',
+          verdict: 'Put sporty, fashion, architectural, vulnerability, sexy brain, demure, desperation, and archetypes together.',
+          statusLabel: 'useful',
+        },
         photoautomat: {
           tag: 'BOOTH',
           title: 'Photoautomat',
@@ -1529,6 +1537,14 @@ curl -s http://127.0.0.1:8787/v1/chat/completions \\
       verdictLabel: 'aktuelles Urteil',
       labNote: 'Nicht jedes Tool muss ein Produkt werden. Manche sind nur Belege aus einem Workflow.',
       items: {
+        'je-ne-sais-quoi': {
+          tag: 'TASTE',
+          title: 'Je ne sais quoi',
+          body: 'woman. woman. woman. you are born natural beautiful — Geschmacks- & Stil-Moodboard.',
+          why: 'Wörtlich „ich weiß nicht was“ — jene geheimnisvolle, unbenennbare Schönheit oder Ausstrahlung.',
+          verdict: 'Kombiniere Sporty, Fashion, Architectural, Vulnerability, Sexy Brain, Demure, Desperation und Archetypen.',
+          statusLabel: 'useful',
+        },
         photoautomat: {
           tag: 'BOOTH',
           title: 'Photoautomat',

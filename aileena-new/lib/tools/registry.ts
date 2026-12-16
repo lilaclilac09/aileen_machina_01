@@ -32,6 +32,22 @@ export const CAFE_CURSOR_URL = 'https://cursor-cafe.aileena.xyz/';
 
 export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
+    slug: 'je-ne-sais-quoi',
+    tag: 'TASTE',
+    title: 'Je ne sais quoi',
+    body: 'woman. woman. woman. you are born natural beautiful — taste & style mood board.',
+    why: 'Literally "I don\'t know what", that mysterious, unnameable beauty or charm.',
+    verdict: 'Mix sporty, fashion, architectural, vulnerability, sexy brain, demure, desperation, and archetypes.',
+    href: '/tools/je-ne-sais-quoi',
+    liveUrl: '/tools/je-ne-sais-quoi',
+    status: 'useful',
+    tier: 'featured',
+    arcade: {
+      glyph: '✧',
+      screenGradient: '#f4efe6',
+    },
+  },
+  {
     slug: 'photoautomat',
     tag: 'BOOTH',
     title: 'Photoautomat',
