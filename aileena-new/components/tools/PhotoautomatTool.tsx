@@ -166,7 +166,6 @@ export default function PhotoautomatTool() {
   const [lenticularTilt, setLenticularTilt] = useState(-0.65);
   const lastDoubleRef = useRef<HTMLCanvasElement | null>(null);
   const lastLenticularRef = useRef<HTMLCanvasElement | null>(null);
-  const [musicOpen, setMusicOpen] = useState(false);
   const [choice, setChoice] = useState<'auto' | 'bw' | 'y2k'>('auto');
   const [autoFilter, setAutoFilter] = useState<PhotoFilterId>('bw');
   const [catAuto, setCatAuto] = useState(true);
@@ -895,40 +894,15 @@ export default function PhotoautomatTool() {
         />
       )}
       <div className="foto-top">
-        <div className="foto-top-right">
-          <button
-            type="button"
-            className={`foto-sound${musicOpen ? ' is-on' : ''}`}
-            data-testid="foto-sound"
-            aria-expanded={musicOpen}
-            aria-controls="foto-music"
-            onClick={() => setMusicOpen((now) => !now)}
-          >
-            {musicOpen ? tx.closeMusic : tx.music}
+        {canLeave ? (
+          <button type="button" className="foto-out" data-testid="foto-out" onClick={leaveCabin}>
+            {tx.outside}
           </button>
-          {canLeave ? (
-            <button type="button" className="foto-out" data-testid="foto-out" onClick={leaveCabin}>
-              {tx.outside}
-            </button>
-          ) : (
-            <span className="foto-tag">{tx.tag}</span>
-          )}
-        </div>
+        ) : (
+          <span className="foto-tag">{tx.tag}</span>
+        )}
       </div>
 
-      {musicOpen && (
-        <div id="foto-music">
-          <iframe
-            title="Another season with you — Yerin Baek"
-            src="https://embed.music.apple.com/us/album/another-season-with-you/1842356480?i=1842356703"
-            allow="encrypted-media"
-            referrerPolicy="no-referrer"
-          />
-          <a href="https://music.apple.com/us/album/another-season-with-you/1842356480?i=1842356703" target="_blank" rel="noreferrer">
-            Yerin Baek · Another season with you ↗
-          </a>
-        </div>
-      )}
       {!catSim || onStreet ? (
         <PhotoautomatStage
           hidden={!onStreet}
@@ -1015,7 +989,6 @@ export default function PhotoautomatTool() {
               </button>
             </div>
               {printFormat === 'strip' && filterControls}
-              {musicOpen && <button type="button" onClick={() => setMusicOpen(false)}>{tx.closeMusic}</button>}
             </div>
           )}
           <div className="foto-keepsake">
