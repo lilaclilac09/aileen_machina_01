@@ -187,7 +187,7 @@ assert('lib opens a chosen device', lib.includes('deviceId: { exact: deviceId }'
 assert('strip is taken by hand', stage.includes('takeStrip') && !lib.includes('STRIP_HOLD_MS'));
 assert('square glass ratio', lib.includes('FRAME_RATIO = 1;'));
 
-// New feature checks: curated filters, IR camera, MacBook/Phone angle analyzer, booth sound
+// New feature checks: curated filters, IR camera, MacBook/Phone angle analyzer
 assert('six filters including infrared and Y2K', PHOTO_FILTERS.length === 6 && PHOTO_FILTERS.includes('infrared') && PHOTO_FILTERS.includes('y2k'));
 const flash = new Uint8ClampedArray([110, 110, 110, 255]);
 applyPhotoFilter(flash, 1, 1, 'y2k');
@@ -215,7 +215,7 @@ const stillB = downsampleLuma(brightFrame, 32, 32, 16);
 assert('motion detector detects zero change on identical frame', computeFrameMotion(stillA, stillA) === 0);
 assert('motion detector detects shift on changed frame', computeFrameMotion(stillA, stillB) > 0.9);
 
-assert('optional Apple Music player', page.includes('embed.music.apple.com') && page.includes('musicOpen &&'));
+assert('booth has no music player', !page.includes('music.apple.com') && !page.includes('foto-sound'));
 assert('cat auto and strip filters are selectable', page.includes('foto-cat-toggle') && page.includes('foto-filters'));
 assert('no settings bar dock in cabin UI', !page.includes('foto-dock'));
 assert('cat-sim asset exists', existsSync(join(root, 'public/tools/photoautomat/cat-sim.jpg')));
