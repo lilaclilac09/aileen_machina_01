@@ -1,29 +1,34 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import ArcadeLayout from './ArcadeLayout';
-import './je-ne-sais-quoi.css';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BOARDS,
   BOOK_FOLIOS,
   DEFAULT_BOOK_THEME,
+  INITIAL_BOARDS,
+  LOOKBOOK_PLATES,
+  METAL_INFO,
   METAL_SHAPES,
   RED_REGISTERS,
+  STYLE_FAMILY_META,
   TEMPLATES,
   THEME_PRESETS,
   applyTemplateLayout,
   buildPaletteStrip,
-  getBoardById,
-  getRedSpec,
   getThemeSuggestions,
   snapToStyleZone,
+  type BoardDefinition,
   type BookColourTheme,
   type ColourTagId,
+  type FastenerKind,
+  type MetalShape,
+  type MetalVariant,
   type PinnedItem,
+  type RedRegister,
   type TemplateId,
 } from '../../lib/tools/jeNeSaisQuoi';
+import './je-ne-sais-quoi.css';
 
-const STORAGE_KEY = 'aileena:je-ne-sais-quoi:silver-spoon:v1';
+const STORAGE_KEY = 'aileena:je-ne-sais-quoi:silver-spoon:v2';
 
 type PersistedBookState = {
   theme: BookColourTheme;
@@ -32,89 +37,109 @@ type PersistedBookState = {
   templates: Record<string, TemplateId>;
 };
 
-type DragContext =
-  | {
-      mode: 'move';
-      itemId: string;
-      pointerId: number;
-      offsetX: number;
-      offsetY: number;
-    }
-  | {
-      mode: 'rotate';
-      itemId: string;
-      pointerId: number;
-      centerX: number;
-      centerY: number;
-      startAngle: number;
-      initialRotation: number;
-    };
+type DragContext = {
+  mode: 'move' | 'rotate';
+  itemId: string;
+  startClientX: number;
+  startClientY: number;
+  origX: number;
+  origY: number;
+  origRot: number;
+  centerX: number;
+  centerY: number;
+  startAngle: number;
+};
+
+type CornerFlipState = {
+  dir: 'next' | 'prev';
+  startX: number;
+  progress: number; // 0..1
+};
 
 function buildDefaultBoardsMap(): Record<string, PinnedItem[]> {
-  const out: Record<string, PinnedItem[]> = {};
-  for (const b of BOARDS) {
-    out[b.id] = b.items.map((item) => ({ ...item }));
+  const map: Record<string, PinnedItem[]> = {};
+  for (const b of INITIAL_BOARDS) {
+    map[b.id] = b.items.map((i) => ({ ...i }));
   }
-  return out;
+  return map;
 }
 
 function buildDefaultNotesMap(): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const b of BOARDS) {
-    out[b.id] = b.defaultNote;
+  const map: Record<string, string> = {};
+  for (const b of INITIAL_BOARDS) {
+    map[b.id] = b.defaultNote;
   }
-  return out;
+  return map;
 }
 
 function buildDefaultTemplatesMap(): Record<string, TemplateId> {
-  const out: Record<string, TemplateId> = {};
-  for (const b of BOARDS) {
-    out[b.id] = b.defaultTemplate;
+  const map: Record<string, TemplateId> = {};
+  for (const b of INITIAL_BOARDS) {
+    map[b.id] = b.defaultTemplate;
   }
-  return out;
+  return map;
 }
 
 export default function JeNeSaisQuoiTool() {
-  // Open directly on Board 01 (index 2 in BOOK_FOLIOS) so the studio pinboard is live in 1 second
-  const [folioIndex, setFolioIndex] = useState(2);
+  const [viewMode, setViewMode] = useState<'book' | 'lookbook'>('book');
+  const [folioIndex, setFolioIndex] = useState(2); // Opens directly on Board 01 (Winter Gothic)
+  const [lookIndex, setLookIndex] = useState(3); // Opens Lookbook on Chapter III (East London Alloy) or user can swipe all 6
   const [turnDir, setTurnDir] = useState<'next' | 'prev' | null>(null);
   const [turnKey, setTurnKey] = useState(0);
 
-  // Continuous Book-Level Colour Tone — persists across EVERY page turn
-  const [bookTheme, setBookTheme] = useState<BookColourTheme>(DEFAULT_BOOK_THEME);
-  const [boardsState, setBoardsState] = useState<Record<string, PinnedItem[]>>(buildDefaultBoardsMap);
-  const [notesState, setNotesState] = useState<Record<string, string>>(buildDefaultNotesMap);
-  const [templatesState, setTemplatesState] = useState<Record<string, TemplateId>>(buildDefaultTemplatesMap);
+  // Real corner-drag page flip state (iOS & desktop pointer)
+  const [cornerFlip, setCornerFlip] = useState<CornerFlipState | null>(null);
+  const lookSwipeStartX = useRef<number | null>(null);
 
-  const [activeColourFilter, setActiveColourFilter] = useState<ColourTagId | null>(null);
+  // Persistent book-level colour tone (never resets on page turn or mode switch)
+  const [bookTheme, setBookTheme] = useState<BookColourTheme>(DEFAULT_BOOK_THEME);
+  const [boardsState, setBoardsState] =
+    useState<Record<string, PinnedItem[]>>(buildDefaultBoardsMap);
+  const [notesState, setNotesState] =
+    useState<Record<string, string>>(buildDefaultNotesMap);
+  const [templatesState, setTemplatesState] =
+    useState<Record<string, TemplateId>>(buildDefaultTemplatesMap);
+
+  // Board interaction state
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [activeColourFilter, setActiveColourFilter] = useState<ColourTagId | null>(null);
+  const [showZones, setShowZones] = useState(false);
   const [settlingId, setSettlingId] = useState<string | null>(null);
-  const [zoneSnap, setZoneSnap] = useState(false);
+  const [showThemeDrawer, setShowThemeDrawer] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
-  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const bookRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragContext | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
-  const topZRef = useRef(40);
 
+  // Hydrate persisted state from localStorage
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PersistedBookState>;
-        if (parsed.theme) setBookTheme(parsed.theme);
-        if (parsed.boards) setBoardsState((prev) => ({ ...prev, ...parsed.boards }));
-        if (parsed.notes) setNotesState((prev) => ({ ...prev, ...parsed.notes }));
-        if (parsed.templates) setTemplatesState((prev) => ({ ...prev, ...parsed.templates }));
+        if (parsed.theme?.metal && parsed.theme?.metalShape && parsed.theme?.red) {
+          setBookTheme(parsed.theme);
+        }
+        if (parsed.boards) {
+          setBoardsState((prev) => ({ ...prev, ...parsed.boards }));
+        }
+        if (parsed.notes) {
+          setNotesState((prev) => ({ ...prev, ...parsed.notes }));
+        }
+        if (parsed.templates) {
+          setTemplatesState((prev) => ({ ...prev, ...parsed.templates }));
+        }
       }
     } catch {
-      // ignore local storage read errors
+      /* ignore corrupt storage */
     } finally {
       setHydrated(true);
     }
   }, []);
 
+  // Persist book theme, board items, notes & templates
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -126,446 +151,687 @@ export default function JeNeSaisQuoiTool() {
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
-      // ignore quota errors
+      /* ignore quota errors */
     }
   }, [hydrated, bookTheme, boardsState, notesState, templatesState]);
 
   const currentFolio = BOOK_FOLIOS[folioIndex] ?? BOOK_FOLIOS[0];
-  const currentBoard = currentFolio.kind === 'board' ? getBoardById(currentFolio.boardId) : null;
-  const currentItems = useMemo(
-    () => (currentBoard ? boardsState[currentBoard.id] ?? currentBoard.items : []),
-    [currentBoard, boardsState],
-  );
-  const currentTemplate: TemplateId = currentBoard
-    ? templatesState[currentBoard.id] ?? currentBoard.defaultTemplate
+  const currentBoardDef: BoardDefinition | null = useMemo(() => {
+    if (currentFolio.kind !== 'board') return null;
+    return INITIAL_BOARDS.find((b) => b.id === currentFolio.boardId) ?? null;
+  }, [currentFolio]);
+
+  const currentItems: PinnedItem[] = useMemo(() => {
+    if (!currentBoardDef) return [];
+    return boardsState[currentBoardDef.id] ?? currentBoardDef.items;
+  }, [boardsState, currentBoardDef]);
+
+  const currentTemplate: TemplateId = currentBoardDef
+    ? templatesState[currentBoardDef.id] ?? currentBoardDef.defaultTemplate
     : 'free';
 
-  const palette = useMemo(() => buildPaletteStrip(bookTheme), [bookTheme]);
-  const suggestions = useMemo(() => getThemeSuggestions(bookTheme), [bookTheme]);
-  const redSpec = useMemo(() => getRedSpec(bookTheme.red), [bookTheme.red]);
+  const currentNote: string = currentBoardDef
+    ? notesState[currentBoardDef.id] ?? currentBoardDef.defaultNote
+    : '';
 
-  const swatchById = useMemo(() => {
-    const map: Record<ColourTagId, string> = {
-      black: '#181615',
-      metal: '#b8924a',
-      red: redSpec.hex,
-      ivory: '#efe6d5',
-      wood: '#4b3627',
-      stone: '#8c8376',
-    };
-    for (const sw of palette) map[sw.id] = sw.hex;
-    return map;
-  }, [palette, redSpec.hex]);
+  const paletteStrip = useMemo(() => buildPaletteStrip(bookTheme), [bookTheme]);
+  const suggestions = useMemo(() => getThemeSuggestions(bookTheme), [bookTheme]);
+  const metalInfo = METAL_INFO[bookTheme.metal];
+  const redInfo = RED_REGISTERS[bookTheme.red];
+  const shapeInfo =
+    METAL_SHAPES.find((s) => s.id === bookTheme.metalShape) ?? METAL_SHAPES[0];
 
   const selectedItem = useMemo(
     () => currentItems.find((i) => i.id === selectedId) ?? null,
     [currentItems, selectedId],
   );
 
-  function goToFolio(nextIndex: number) {
-    const clamped = Math.max(0, Math.min(BOOK_FOLIOS.length - 1, nextIndex));
-    if (clamped === folioIndex) return;
-    setTurnDir(clamped > folioIndex ? 'next' : 'prev');
-    setTurnKey((k) => k + 1);
-    setFolioIndex(clamped);
-    setSelectedId(null);
-  }
+  // Page turn — preserves bookTheme continuously
+  const goToFolio = useCallback(
+    (nextIndex: number) => {
+      const clamped = Math.max(0, Math.min(BOOK_FOLIOS.length - 1, nextIndex));
+      if (clamped === folioIndex) return;
+      setTurnDir(clamped > folioIndex ? 'next' : 'prev');
+      setTurnKey((k) => k + 1);
+      setFolioIndex(clamped);
+      setSelectedId(null);
+      setActiveColourFilter(null);
+    },
+    [folioIndex],
+  );
 
-  function updateCurrentItems(updater: (items: PinnedItem[]) => PinnedItem[]) {
-    if (!currentBoard) return;
-    setBoardsState((prev) => {
-      const existing = prev[currentBoard.id] ?? currentBoard.items;
-      return { ...prev, [currentBoard.id]: updater(existing) };
-    });
-  }
+  const goToLook = useCallback(
+    (nextLook: number) => {
+      const clamped = Math.max(0, Math.min(LOOKBOOK_PLATES.length - 1, nextLook));
+      if (clamped === lookIndex) return;
+      setTurnDir(clamped > lookIndex ? 'next' : 'prev');
+      setTurnKey((k) => k + 1);
+      setLookIndex(clamped);
+    },
+    [lookIndex],
+  );
 
-  function bringToFront(itemId: string) {
-    topZRef.current += 1;
-    const nextZ = topZRef.current;
-    setSelectedId(itemId);
-    updateCurrentItems((items) => items.map((it) => (it.id === itemId ? { ...it, z: nextZ } : it)));
-  }
+  // Keyboard arrow navigation
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+      if (e.key === 'ArrowRight') {
+        if (viewMode === 'book') goToFolio(folioIndex + 1);
+        else goToLook(lookIndex + 1);
+      } else if (e.key === 'ArrowLeft') {
+        if (viewMode === 'book') goToFolio(folioIndex - 1);
+        else goToLook(lookIndex - 1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [viewMode, folioIndex, lookIndex, goToFolio, goToLook]);
 
-  function handlePiecePointerDown(event: React.PointerEvent<HTMLDivElement>, item: PinnedItem) {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+  // Real corner-drag page flip (touch + mouse)
+  const startCornerFlip = (dir: 'next' | 'prev', e: React.PointerEvent) => {
+    if (dir === 'next' && folioIndex >= BOOK_FOLIOS.length - 1) return;
+    if (dir === 'prev' && folioIndex <= 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setCornerFlip({ dir, startX: e.clientX, progress: 0.06 });
+  };
 
-    const rect = canvas.getBoundingClientRect();
-    const itemPxX = (item.x / 100) * rect.width;
-    const itemPxY = (item.y / 100) * rect.height;
-    const pointerX = event.clientX - rect.left;
-    const pointerY = event.clientY - rect.top;
+  const moveCornerFlip = (e: React.PointerEvent) => {
+    if (!cornerFlip || !bookRef.current) return;
+    const width = Math.max(280, bookRef.current.getBoundingClientRect().width * 0.45);
+    const delta =
+      cornerFlip.dir === 'next'
+        ? cornerFlip.startX - e.clientX
+        : e.clientX - cornerFlip.startX;
+    const progress = Math.max(0.02, Math.min(1, delta / width));
+    setCornerFlip({ ...cornerFlip, progress });
+  };
 
+  const endCornerFlip = () => {
+    if (!cornerFlip) return;
+    const { dir, progress } = cornerFlip;
+    setCornerFlip(null);
+    // Tap (tiny drag < 0.09) OR dragged past 0.22 completes the page turn
+    if (progress < 0.09 || progress >= 0.22) {
+      goToFolio(dir === 'next' ? folioIndex + 1 : folioIndex - 1);
+    }
+  };
+
+  const updateCurrentItems = useCallback(
+    (updater: (items: PinnedItem[]) => PinnedItem[]) => {
+      if (!currentBoardDef) return;
+      const bid = currentBoardDef.id;
+      setBoardsState((prev) => ({
+        ...prev,
+        [bid]: updater(prev[bid] ?? currentBoardDef.items),
+      }));
+    },
+    [currentBoardDef],
+  );
+
+  const bringToFront = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      updateCurrentItems((items) => {
+        const maxZ = items.reduce((m, it) => Math.max(m, it.z), 1);
+        return items.map((it) => (it.id === id ? { ...it, z: maxZ + 1 } : it));
+      });
+    },
+    [updateCurrentItems],
+  );
+
+  // Pointer drag (move & rotate)
+  const onItemPointerDown = (e: React.PointerEvent, item: PinnedItem) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    e.stopPropagation();
     bringToFront(item.id);
-    setDraggingId(item.id);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     dragRef.current = {
       mode: 'move',
       itemId: item.id,
-      pointerId: event.pointerId,
-      offsetX: pointerX - itemPxX,
-      offsetY: pointerY - itemPxY,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: item.x,
+      origY: item.y,
+      origRot: item.rotation,
+      centerX: 0,
+      centerY: 0,
+      startAngle: 0,
     };
-  }
+  };
 
-  function handleRotatePointerDown(event: React.PointerEvent<HTMLButtonElement>, item: PinnedItem) {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-
-    const rect = canvas.getBoundingClientRect();
-    const centerX = rect.left + (item.x / 100) * rect.width;
-    const centerY = rect.top + (item.y / 100) * rect.height;
-    const startAngle = Math.atan2(event.clientY - centerY, event.clientX - centerX);
-
-    setDraggingId(item.id);
+  const onRotatePointerDown = (e: React.PointerEvent, item: PinnedItem) => {
+    e.preventDefault();
+    e.stopPropagation();
+    bringToFront(item.id);
+    const pieceEl = (e.currentTarget as HTMLElement).closest('.pinned-piece');
+    if (!pieceEl) return;
+    const rect = pieceEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const startAngle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     dragRef.current = {
       mode: 'rotate',
       itemId: item.id,
-      pointerId: event.pointerId,
-      centerX,
-      centerY,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: item.x,
+      origY: item.y,
+      origRot: item.rotation,
+      centerX: cx,
+      centerY: cy,
       startAngle,
-      initialRotation: item.rotation,
     };
-  }
+  };
 
-  function handlePointerMove(event: React.PointerEvent<HTMLElement>) {
-    const drag = dragRef.current;
-    const canvas = canvasRef.current;
-    if (!drag || !canvas || drag.pointerId !== event.pointerId) return;
-
-    if (drag.mode === 'move') {
-      const rect = canvas.getBoundingClientRect();
-      const rawX = ((event.clientX - rect.left - drag.offsetX) / rect.width) * 100;
-      const rawY = ((event.clientY - rect.top - drag.offsetY) / rect.height) * 100;
-      const x = Math.max(10, Math.min(92, rawX));
-      const y = Math.max(10, Math.min(90, rawY));
-      updateCurrentItems((items) => items.map((it) => (it.id === drag.itemId ? { ...it, x, y } : it)));
-    } else {
-      const currentAngle = Math.atan2(event.clientY - drag.centerY, event.clientX - drag.centerX);
-      const degDelta = ((currentAngle - drag.startAngle) * 180) / Math.PI;
-      const nextRot = Number((drag.initialRotation + degDelta).toFixed(1));
+  const onBoardPointerMove = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (!d || !boardRef.current) return;
+    const rect = boardRef.current.getBoundingClientRect();
+    if (d.mode === 'move') {
+      const dxPct = ((e.clientX - d.startClientX) / rect.width) * 100;
+      const dyPct = ((e.clientY - d.startClientY) / rect.height) * 100;
+      const nextX = Math.max(8, Math.min(82, d.origX + dxPct));
+      const nextY = Math.max(2, Math.min(82, d.origY + dyPct));
       updateCurrentItems((items) =>
-        items.map((it) => (it.id === drag.itemId ? { ...it, rotation: nextRot } : it)),
+        items.map((it) => (it.id === d.itemId ? { ...it, x: nextX, y: nextY } : it)),
+      );
+    } else if (d.mode === 'rotate') {
+      const angle = (Math.atan2(e.clientY - d.centerY, e.clientX - d.centerX) * 180) / Math.PI;
+      const nextRot = Math.max(-24, Math.min(24, d.origRot + (angle - d.startAngle)));
+      updateCurrentItems((items) =>
+        items.map((it) => (it.id === d.itemId ? { ...it, rotation: nextRot } : it)),
       );
     }
-  }
+  };
 
-  function handlePointerUp(event: React.PointerEvent<HTMLElement>) {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-
-    const finishedId = drag.itemId;
-    const wasMove = drag.mode === 'move';
+  const onBoardPointerUp = () => {
+    const d = dragRef.current;
+    if (!d) return;
     dragRef.current = null;
-    setDraggingId(null);
 
-    if (wasMove && zoneSnap) {
+    if (d.mode === 'move' && showZones) {
       updateCurrentItems((items) =>
         items.map((it) => {
-          if (it.id !== finishedId) return it;
+          if (it.id !== d.itemId) return it;
           const snapped = snapToStyleZone(it.x, it.y);
           return { ...it, x: snapped.x, y: snapped.y, styleFamily: snapped.zone };
         }),
       );
     }
 
-    // Trigger paper-weight settle overshoot animation
-    setSettlingId(finishedId);
+    setSettlingId(d.itemId);
     window.setTimeout(() => {
-      setSettlingId((prev) => (prev === finishedId ? null : prev));
-    }, 380);
-  }
+      setSettlingId((curr) => (curr === d.itemId ? null : curr));
+    }, 340);
+  };
 
-  function handleScaleItem(itemId: string, delta: number) {
+  const scaleItem = (id: string, delta: number) => {
     updateCurrentItems((items) =>
       items.map((it) =>
-        it.id === itemId
-          ? { ...it, scale: Number(Math.max(0.65, Math.min(1.65, it.scale + delta)).toFixed(2)) }
+        it.id === id
+          ? { ...it, scale: Math.max(0.68, Math.min(1.55, +(it.scale + delta).toFixed(2))) }
           : it,
       ),
     );
-  }
+  };
 
-  function handleSelectTemplate(tpl: TemplateId) {
-    if (!currentBoard) return;
-    setTemplatesState((prev) => ({ ...prev, [currentBoard.id]: tpl }));
-    updateCurrentItems((items) => applyTemplateLayout(items, tpl));
-  }
+  const onItemWheel = (e: React.WheelEvent, item: PinnedItem) => {
+    if (selectedId !== item.id) return;
+    e.preventDefault();
+    scaleItem(item.id, e.deltaY < 0 ? 0.06 : -0.06);
+  };
 
-  function handlePhotoUpload(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file || !currentBoard) return;
+  const retagItemColour = (id: string, colour: ColourTagId) => {
+    updateCurrentItems((items) =>
+      items.map((it) => (it.id === id ? { ...it, colourTag: colour } : it)),
+    );
+  };
+
+  const applyTemplate = (template: TemplateId) => {
+    if (!currentBoardDef) return;
+    setTemplatesState((prev) => ({ ...prev, [currentBoardDef.id]: template }));
+    if (template === 'free') {
+      updateCurrentItems(() => currentBoardDef.items.map((i) => ({ ...i })));
+    } else {
+      updateCurrentItems((items) => applyTemplateLayout(items, template));
+    }
+  };
+
+  const handleUploadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !currentBoardDef) return;
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       if (!dataUrl) return;
-      topZRef.current += 1;
+      const fasteners: FastenerKind[] = ['pin', 'magnet', 'tape', 'torn'];
+      const chosenFastener = fasteners[currentItems.length % fasteners.length];
+      const maxZ = currentItems.reduce((m, it) => Math.max(m, it.z), 5);
       const newItem: PinnedItem = {
         id: `upload-${Date.now()}`,
-        title: file.name.replace(/\.[^.]+$/, '').slice(0, 26) || 'Studio Upload',
-        frenchLabel: 'Échantillon personnel',
-        source: 'Pinned from studio upload',
+        title: file.name.replace(/\.[^.]+$/, '') || 'Studio Upload',
+        frenchLabel: 'Pièce ajoutée · atelier',
+        source: 'Personal upload',
         imageUrl: dataUrl,
         kind: 'photo',
-        fastener: 'pin',
-        styleFamily: currentBoard.styleFamily,
+        fastener: chosenFastener,
+        styleFamily: currentBoardDef.styleFamily,
         colourTag: activeColourFilter ?? 'red',
-        x: 52,
-        y: 48,
-        widthPct: 24,
+        x: 34,
+        y: 30,
+        widthPct: 26,
         scale: 1,
-        rotation: Number(((Math.random() - 0.5) * 6).toFixed(1)),
-        z: topZRef.current,
+        rotation: -1.4,
+        z: maxZ + 1,
         isUserUpload: true,
       };
-      updateCurrentItems((items) => {
-        const next = [...items, newItem];
-        return currentTemplate === 'free' ? next : applyTemplateLayout(next, currentTemplate);
-      });
+      updateCurrentItems((items) => [...items, newItem]);
       setSelectedId(newItem.id);
+      setSettlingId(newItem.id);
+      window.setTimeout(() => setSettlingId(null), 360);
     };
     reader.readAsDataURL(file);
-    event.target.value = '';
-  }
+    e.target.value = '';
+  };
 
-  function handleRetagSelected(tag: ColourTagId) {
-    if (!selectedId) return;
-    updateCurrentItems((items) =>
-      items.map((it) => (it.id === selectedId ? { ...it, colourTag: tag } : it)),
-    );
-  }
+  const removeUploadedItem = (id: string) => {
+    updateCurrentItems((items) => items.filter((it) => it.id !== id));
+    if (selectedId === id) setSelectedId(null);
+  };
 
-  function handleResetBoard() {
-    if (!currentBoard) return;
-    setBoardsState((prev) => ({
-      ...prev,
-      [currentBoard.id]: currentBoard.items.map((item) => ({ ...item })),
-    }));
-    setTemplatesState((prev) => ({ ...prev, [currentBoard.id]: currentBoard.defaultTemplate }));
-    setSelectedId(null);
-  }
+  const setMetal = (metal: MetalVariant) => setBookTheme((t) => ({ ...t, metal }));
+  const setMetalShape = (metalShape: MetalShape) =>
+    setBookTheme((t) => ({ ...t, metalShape }));
+  const setRed = (red: RedRegister) => setBookTheme((t) => ({ ...t, red }));
 
-  const rootStyle = {
-    '--accent-red': redSpec.hex,
-    '--accent-red-deep': redSpec.deepHex,
+  const themeVars = {
+    '--accent-red': redInfo.hex,
+    '--accent-red-soft': redInfo.softBg,
+    '--accent-metal': metalInfo.accent,
+    '--metal-gradient': metalInfo.gradient,
     '--board-light': suggestions.lightingCss,
-  } as CSSProperties;
+  } as React.CSSProperties;
 
-  const activeStoryTitle = `${bookTheme.metal === 'gold' ? 'Gold' : 'Silver'} Metallic (${bookTheme.metalShape}) + ${redSpec.label}`;
+  const currentLook = LOOKBOOK_PLATES[lookIndex] ?? LOOKBOOK_PLATES[0];
 
   return (
-    <ArcadeLayout
-      tag="THE SILVER SPOON · STUDIO PINBOARD"
-      title="Je ne sais quoi"
-      subtitle="A magnetic studio mood-board book in the spirit of Il Cucchiaio d'Argento — photorealistic textiles, winter architecture, antique jewellery, and one continuous colour story across every page."
-      marquee="JE NE SAIS QUOI · THE SILVER SPOON · PHOTOREALISTIC MAGNETIC PINBOARD · CONTINUOUS COLOUR STORY"
-      wide
+    <div
+      className="book-table"
+      style={themeVars}
+      data-metal={bookTheme.metal}
+      data-red={bookTheme.red}
+      data-testid="jnsq-tool"
     >
-      <div
-        className="spoon-root"
-        data-testid="jnsq-tool"
-        data-metal={bookTheme.metal}
-        data-red={bookTheme.red}
-        style={rootStyle}
-      >
-        {/* Book Navigation Ribbon + Persistent Colour Story Badge */}
-        <div className="spoon-ribbon">
-          <div className="spoon-ribbon-left">
-            <button
-              type="button"
-              data-testid="nav-index"
-              className={`spoon-tab${folioIndex === 0 ? ' spoon-tab--active' : ''}`}
-              onClick={() => goToFolio(0)}
-            >
-              Index
-            </button>
-            <button
-              type="button"
-              data-testid="nav-ch1"
-              className={`spoon-tab${folioIndex === 1 ? ' spoon-tab--active' : ''}`}
-              onClick={() => goToFolio(1)}
-            >
-              Capitolo I · Gothic
-            </button>
-            <button
-              type="button"
-              data-testid="nav-board-1"
-              className={`spoon-tab${folioIndex === 2 ? ' spoon-tab--active' : ''}`}
-              onClick={() => goToFolio(2)}
-            >
-              p. 04 Winter Plaster
-            </button>
-            <button
-              type="button"
-              data-testid="nav-board-2"
-              className={`spoon-tab${folioIndex === 3 ? ' spoon-tab--active' : ''}`}
-              onClick={() => goToFolio(3)}
-            >
-              p. 08 Jewels
-            </button>
-            <button
-              type="button"
-              data-testid="nav-ch2"
-              className={`spoon-tab${folioIndex === 4 ? ' spoon-tab--active' : ''}`}
-              onClick={() => goToFolio(4)}
-            >
-              Capitolo II · Low-Key
-            </button>
-            <button
-              type="button"
-              data-testid="nav-board-3"
-              className={`spoon-tab${folioIndex === 5 ? ' spoon-tab--active' : ''}`}
-              onClick={() => goToFolio(5)}
-            >
-              p. 14 Tailoring
-            </button>
-            <button
-              type="button"
-              data-testid="nav-board-4"
-              className={`spoon-tab${folioIndex === 6 ? ' spoon-tab--active' : ''}`}
-              onClick={() => goToFolio(6)}
-            >
-              p. 18 Atelier
-            </button>
-          </div>
-
-          <div className="spoon-story-pill" data-testid="active-colour-story">
-            <span className="spoon-story-dots" aria-hidden>
-              <span className="spoon-story-dot" style={{ background: '#181615' }} />
-              <span className="spoon-story-dot" style={{ background: swatchById.metal }} />
-              <span className="spoon-story-dot" style={{ background: redSpec.hex }} />
-            </span>
-            <span>{activeStoryTitle}</span>
-          </div>
+      {/* Whisper-quiet top margin rail — no website hero, no pill clutter */}
+      <nav className="table-rail" aria-label="Book navigation">
+        <div className="table-rail-left">
+          <span className="rail-book-title">Je ne sais quoi</span>
         </div>
 
-        {/* One-Tap Theme Presets + Weighted Page-Turn Controls */}
-        <div className="spoon-preset-bar">
-          <div className="spoon-presets" role="group" aria-label="Book colour presets">
-            {THEME_PRESETS.map((preset) => {
-              const isActive =
-                bookTheme.metal === preset.theme.metal &&
-                bookTheme.red === preset.theme.red &&
-                bookTheme.metalShape === preset.theme.metalShape;
-              const pRed = getRedSpec(preset.theme.red).hex;
-              const pMetal = preset.theme.metal === 'gold' ? '#b8924a' : '#b7c0ca';
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  data-testid={`preset-${preset.id}`}
-                  className={`spoon-preset-btn${isActive ? ' spoon-preset-btn--active' : ''}`}
-                  onClick={() => setBookTheme(preset.theme)}
-                  title={preset.moodLine}
-                >
-                  <span className="spoon-story-dots" aria-hidden>
-                    <span className="spoon-story-dot" style={{ background: pMetal }} />
-                    <span className="spoon-story-dot" style={{ background: pRed }} />
-                  </span>
-                  <span>{preset.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="spoon-nav-arrows">
-            <button
-              type="button"
-              data-testid="page-prev"
-              className="spoon-turn-btn"
-              disabled={folioIndex <= 0}
-              onClick={() => goToFolio(folioIndex - 1)}
-            >
-              ← Prev Page
-            </button>
-            <span className="spoon-folio-readout" data-testid="folio-readout">
-              {currentFolio.folio}
-            </span>
-            <button
-              type="button"
-              data-testid="page-next"
-              className="spoon-turn-btn"
-              disabled={folioIndex >= BOOK_FOLIOS.length - 1}
-              onClick={() => goToFolio(folioIndex + 1)}
-            >
-              Next Page →
-            </button>
-          </div>
-        </div>
-
-        {/* The Open Silver Spoon Book Spread */}
-        <div className="spoon-book-stage">
-          <div
-            key={`${currentFolio.id}-${turnKey}`}
-            className={`spoon-book${
-              currentFolio.kind !== 'board' ? ' spoon-book--balanced' : ''
-            }${
-              turnDir === 'next'
-                ? ' spoon-book--turn-next'
-                : turnDir === 'prev'
-                  ? ' spoon-book--turn-prev'
-                  : ''
-            }`}
-            data-testid="book-spread"
+        <div className="table-rail-chapters" role="tablist">
+          <button
+            type="button"
+            className={`rail-link ${viewMode === 'book' && folioIndex === 0 ? 'is-active' : ''}`}
+            onClick={() => {
+              setViewMode('book');
+              goToFolio(0);
+            }}
+            data-testid="nav-index"
           >
-            {/* INDEX SPREAD */}
-            {currentFolio.kind === 'index' ? (
-              <>
-                <div className="spoon-index-left">
-                  <div>
-                    <div className="spoon-running-head">
-                      <span>Il Libro del Gusto · Indice</span>
-                      <span className="spoon-folio-num">i</span>
-                    </div>
-                    <h2 className="spoon-book-display">
-                      Je ne sais quoi
-                      <br />
-                      <em>The Silver Spoon</em>
-                    </h2>
-                    <p className="spoon-book-lede">
-                      A studio pinboard bound like an Italian kitchen bible. Left pages hold real
-                      photographed swatches, architecture, and jewellery pinned onto warm daylight
-                      board; right pages record the colour strip, metal finish, ingredients, and
-                      handwritten notes.
-                    </p>
-                  </div>
+            Index
+          </button>
+          <button
+            type="button"
+            className={`rail-link ${viewMode === 'book' && folioIndex >= 1 && folioIndex <= 3 ? 'is-active' : ''}`}
+            onClick={() => {
+              setViewMode('book');
+              goToFolio(2);
+            }}
+            data-testid="nav-ch1"
+          >
+            I · Gothic
+          </button>
+          <button
+            type="button"
+            className={`rail-link ${viewMode === 'book' && folioIndex >= 4 && folioIndex <= 5 ? 'is-active' : ''}`}
+            onClick={() => {
+              setViewMode('book');
+              goToFolio(5);
+            }}
+            data-testid="nav-board-3"
+          >
+            II · Low-Key
+          </button>
+          <button
+            type="button"
+            className={`rail-link ${viewMode === 'book' && folioIndex >= 6 ? 'is-active' : ''}`}
+            onClick={() => {
+              setViewMode('book');
+              goToFolio(7);
+            }}
+            data-testid="nav-ch3"
+          >
+            III · East London
+          </button>
+        </div>
 
-                  <div className="spoon-colour-box">
-                    <p className="spoon-section-label">Continuous Book Colour Story</p>
-                    <div className="spoon-swatch-row">
-                      {palette.map((sw) => (
-                        <div key={sw.id} className="spoon-swatch-btn">
-                          <span className="spoon-swatch-tile" style={{ background: sw.hex }} />
-                          <span className="spoon-swatch-name">{sw.name}</span>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="spoon-pairing">
-                      <div>
-                        <strong>Jewellery:</strong> {suggestions.jewellery}
-                      </div>
-                      <div>
-                        <strong>Lipstick:</strong> {suggestions.lipstick}
-                      </div>
-                    </div>
-                  </div>
+        <div className="table-rail-right">
+          <div className="mode-switch" role="group" aria-label="Reading mode">
+            <button
+              type="button"
+              className={`mode-btn ${viewMode === 'book' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('book')}
+              data-testid="mode-book"
+            >
+              Book
+            </button>
+            <button
+              type="button"
+              className={`mode-btn ${viewMode === 'lookbook' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('lookbook')}
+              data-testid="mode-lookbook"
+            >
+              Lookbook
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="colour-story-trigger"
+            onClick={() => setShowThemeDrawer((v) => !v)}
+            data-testid="active-colour-story"
+            title="Switch book-wide colour story (persists across every page)"
+          >
+            <span className="story-dot" style={{ background: metalInfo.gradient }} />
+            <span className="story-dot" style={{ background: redInfo.gradient }} />
+            <span className="story-label">
+              {metalInfo.label} ({shapeInfo.label}) + {redInfo.label}
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Collapsible quiet colour-story drawer (one-tap presets + granular metal/shape/red) */}
+      {showThemeDrawer ? (
+        <div className="colour-drawer" data-testid="colour-drawer">
+          <div className="drawer-row">
+            <span className="drawer-kicker">Book Colour Story (persists across all pages)</span>
+            <div className="drawer-presets">
+              {THEME_PRESETS.map((preset) => {
+                const isActive =
+                  preset.theme.metal === bookTheme.metal &&
+                  preset.theme.red === bookTheme.red &&
+                  preset.theme.metalShape === bookTheme.metalShape;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`drawer-preset ${isActive ? 'is-active' : ''}`}
+                    onClick={() => setBookTheme(preset.theme)}
+                    data-testid={`preset-${preset.id}`}
+                  >
+                    <span
+                      className="drawer-dot"
+                      style={{ background: METAL_INFO[preset.theme.metal].gradient }}
+                    />
+                    <span
+                      className="drawer-dot"
+                      style={{ background: RED_REGISTERS[preset.theme.red].gradient }}
+                    />
+                    {preset.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="drawer-row drawer-row--fine">
+            <div className="drawer-group">
+              <span className="drawer-sub">Metal</span>
+              {(['gold', 'silver'] as MetalVariant[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`drawer-chip ${bookTheme.metal === m ? 'is-active' : ''}`}
+                  onClick={() => setMetal(m)}
+                  data-testid={`metal-${m}`}
+                >
+                  {METAL_INFO[m].label}
+                </button>
+              ))}
+            </div>
+            <div className="drawer-group">
+              <span className="drawer-sub">Shape</span>
+              {METAL_SHAPES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`drawer-chip ${bookTheme.metalShape === s.id ? 'is-active' : ''}`}
+                  onClick={() => setMetalShape(s.id)}
+                  data-testid={`shape-${s.id}`}
+                >
+                  {s.glyph} {s.label}
+                </button>
+              ))}
+            </div>
+            <div className="drawer-group">
+              <span className="drawer-sub">Red</span>
+              {(['bloody', 'crystal', 'christmas'] as RedRegister[]).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className={`drawer-chip ${bookTheme.red === r ? 'is-active' : ''}`}
+                  onClick={() => setRed(r)}
+                  data-testid={`red-${r}`}
+                >
+                  <span className="drawer-dot" style={{ background: RED_REGISTERS[r].hex }} />
+                  {RED_REGISTERS[r].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ================================================================
+          PHYSICAL OPEN BOOK ON THE STUDIO TABLE
+         ================================================================ */}
+      <main className="book-stage">
+        <div className="book-cover-board" ref={bookRef}>
+          {/* Stacked worn paper block edges */}
+          <div className="book-edge book-edge--left" aria-hidden />
+          <div className="book-edge book-edge--right" aria-hidden />
+
+          {/* Woven silk ribbon bookmark draping out the bottom of the spine */}
+          <div className="book-ribbon-bookmark" aria-hidden />
+
+          {viewMode === 'lookbook' ? (
+            /* ============================================================
+               LOOKBOOK MODE — FULL-BLEED SWIPEABLE FASHION SPREADS
+               ============================================================ */
+            <div
+              key={`look-${lookIndex}-${turnKey}`}
+              className={`open-spread open-spread--lookbook ${
+                turnDir === 'next'
+                  ? 'open-spread--turn-next'
+                  : turnDir === 'prev'
+                    ? 'open-spread--turn-prev'
+                    : ''
+              }`}
+              data-testid="lookbook-spread"
+              onPointerDown={(e) => {
+                lookSwipeStartX.current = e.clientX;
+              }}
+              onPointerUp={(e) => {
+                if (lookSwipeStartX.current === null) return;
+                const dx = e.clientX - lookSwipeStartX.current;
+                lookSwipeStartX.current = null;
+                if (dx < -45) goToLook(lookIndex + 1);
+                else if (dx > 45) goToLook(lookIndex - 1);
+              }}
+            >
+              <div className="book-gutter" aria-hidden />
+
+              {/* Left full-bleed photographic plate printed into matte stock */}
+              <section className="lookbook-left">
+                <img
+                  src={currentLook.heroImage}
+                  alt={currentLook.title}
+                  className="lookbook-bleed-img"
+                />
+                <span className="lookbook-plate-folio">
+                  Ch. {currentLook.chapterRoman} · {currentLook.folio}
+                </span>
+              </section>
+
+              {/* Right editorial lookbook page */}
+              <section className="lookbook-right">
+                <div className="lookbook-right-top">
+                  <span className="folio-kicker">
+                    Chapter {currentLook.chapterRoman} · {currentLook.chapterTitle}
+                  </span>
+                  <span className="folio-num">{currentLook.lookNumber}</span>
                 </div>
 
-                <div className="spoon-index-right">
-                  <div>
-                    <div className="spoon-running-head">
-                      <span>Tavole · All Mood Boards</span>
-                      <span className="spoon-folio-num">ii</span>
+                <div className="lookbook-detail-wrap">
+                  <img
+                    src={currentLook.detailImage}
+                    alt={currentLook.title}
+                    className="lookbook-detail-img"
+                  />
+                </div>
+
+                <div className="lookbook-copy">
+                  <h1 className="book-display-title">{currentLook.title}</h1>
+                  <p className="book-italic-sub">{currentLook.caption}</p>
+                  <span className="lookbook-source">{currentLook.source}</span>
+                </div>
+
+                {/* Persistent colour strip printed along bottom of lookbook page */}
+                <div className="lookbook-palette-row">
+                  {paletteStrip.map((sw) => (
+                    <span
+                      key={sw.id}
+                      className="lookbook-swatch"
+                      style={{ background: sw.gradient ?? sw.hex }}
+                      title={`${sw.name} — ${sw.sublabel}`}
+                    />
+                  ))}
+                  <span className="lookbook-story-note">
+                    {metalInfo.label} · {redInfo.label}
+                  </span>
+                </div>
+
+                <div className="lookbook-nav">
+                  <button
+                    type="button"
+                    className="folio-turn-link"
+                    disabled={lookIndex === 0}
+                    onClick={() => goToLook(lookIndex - 1)}
+                    data-testid="look-prev"
+                  >
+                    ← Previous look
+                  </button>
+                  <span className="lookbook-swipe-hint">Swipe or use arrows</span>
+                  <button
+                    type="button"
+                    className="folio-turn-link"
+                    disabled={lookIndex === LOOKBOOK_PLATES.length - 1}
+                    onClick={() => goToLook(lookIndex + 1)}
+                    data-testid="look-next"
+                  >
+                    Next look →
+                  </button>
+                </div>
+              </section>
+            </div>
+          ) : (
+            /* ============================================================
+               BOOK MODE — TRUE LIVED-IN SILVER SPOON SPREADS
+               ============================================================ */
+            <div
+              key={`folio-${folioIndex}-${turnKey}`}
+              className={`open-spread ${
+                turnDir === 'next'
+                  ? 'open-spread--turn-next'
+                  : turnDir === 'prev'
+                    ? 'open-spread--turn-prev'
+                    : ''
+              }`}
+              data-testid="book-spread"
+            >
+              {/* Deep central binding gutter shadow */}
+              <div className="book-gutter" aria-hidden />
+
+              {/* Live 3D corner-drag bending leaf overlay */}
+              {cornerFlip ? (
+                <div
+                  className={`corner-flip-leaf corner-flip-leaf--${cornerFlip.dir}`}
+                  style={{
+                    transform:
+                      cornerFlip.dir === 'next'
+                        ? `rotateY(${-172 * cornerFlip.progress}deg)`
+                        : `rotateY(${172 * cornerFlip.progress}deg)`,
+                    opacity: 0.96,
+                  }}
+                  aria-hidden
+                />
+              ) : null}
+
+              {/* ---------- INDEX SPREAD ---------- */}
+              {currentFolio.kind === 'index' ? (
+                <>
+                  <section className="book-page book-page--left book-index-left">
+                    <div className="page-running-head">
+                      <span>IL CUCCHIAIO · ATELIER</span>
+                      <span>INDEX</span>
                     </div>
-                    <div className="spoon-index-grid" style={{ marginTop: 18 }}>
-                      {BOARDS.map((b) => {
+                    <div className="index-colophon">
+                      <span className="folio-kicker">A Personal Bible of Taste &amp; Dress</span>
+                      <h1 className="book-display-title book-display-title--xl">
+                        Je ne sais quoi
+                      </h1>
+                      <p className="book-italic-sub">
+                        Woman. Woman. Woman. You are born natural beautiful.
+                      </p>
+                      <p className="book-body-prose">
+                        Three style chapters bound as one lived-in volume. Set your metal and red
+                        register once — every plate, lighting tone, and palette strip across the
+                        book holds that colour story until you turn it yourself.
+                      </p>
+
+                      <div className="index-story-stamp">
+                        <span className="stamp-label">ACTIVE BOOK TONE</span>
+                        <strong>
+                          {metalInfo.label} ({shapeInfo.label}) + {redInfo.label}
+                        </strong>
+                        <div className="index-mini-strip">
+                          {paletteStrip.map((sw) => (
+                            <span
+                              key={sw.id}
+                              className="index-mini-chip"
+                              style={{ background: sw.gradient ?? sw.hex }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="page-folio-foot">
+                      <span>i</span>
+                    </div>
+                  </section>
+
+                  <section className="book-page book-page--right book-index-right">
+                    <div className="page-running-head">
+                      <span>CONTENTS · FIVE BOARDS</span>
+                      <span>ii</span>
+                    </div>
+                    <div className="index-list">
+                      {INITIAL_BOARDS.map((b) => {
                         const targetIdx = BOOK_FOLIOS.findIndex(
                           (f) => f.kind === 'board' && f.boardId === b.id,
                         );
@@ -573,470 +839,573 @@ export default function JeNeSaisQuoiTool() {
                           <button
                             key={b.id}
                             type="button"
-                            data-testid={`index-card-${b.id}`}
-                            className="spoon-index-card"
+                            className="index-entry"
                             onClick={() => goToFolio(targetIdx)}
+                            data-testid={`index-card-${b.id}`}
                           >
-                            <img src={b.coverImage} alt={b.title} className="spoon-index-thumb" />
-                            <div className="spoon-index-meta">
-                              <span>Ch. {b.chapter === 1 ? 'I' : 'II'}</span>
-                              <span>{b.folioLeft}</span>
+                            <div className="index-entry-thumb">
+                              <img src={b.coverImage} alt={b.title} />
                             </div>
-                            <span className="spoon-index-title">{b.title}</span>
+                            <div className="index-entry-text">
+                              <span className="index-entry-ch">
+                                Ch. {STYLE_FAMILY_META[b.styleFamily].roman} · p. {b.folioLeft}–
+                                {b.folioRight}
+                              </span>
+                              <span className="index-entry-title">{b.title}</span>
+                              <span className="index-entry-sub">{b.italianSubtitle}</span>
+                            </div>
                           </button>
                         );
                       })}
                     </div>
-                  </div>
-                </div>
-              </>
-            ) : null}
-
-            {/* CHAPTER DIVIDER SPREAD */}
-            {currentFolio.kind === 'chapter' ? (
-              <>
-                <div className="spoon-chapter-left">
-                  <div>
-                    <span className="spoon-chapter-roman">{currentFolio.roman}</span>
-                    <h2 className="spoon-chapter-title">{currentFolio.title}</h2>
-                    <p className="spoon-chapter-sub">{currentFolio.subtitle}</p>
-                    <p className="spoon-chapter-desc">{currentFolio.description}</p>
-                  </div>
-
-                  <div className="spoon-running-head" style={{ borderColor: 'rgba(246,241,232,0.16)', color: 'rgba(246,241,232,0.58)' }}>
-                    <span>Continuous tone: {activeStoryTitle}</span>
-                    <span className="spoon-folio-num" style={{ color: 'rgba(246,241,232,0.58)' }}>
-                      {currentFolio.folio}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="spoon-chapter-right">
-                  <div className="spoon-running-head">
-                    <span>Plate Study · {currentFolio.title}</span>
-                    <span className="spoon-folio-num">{currentFolio.folio}</span>
-                  </div>
-                  <div className="spoon-chapter-plates">
-                    <div className="spoon-chapter-plate">
-                      <img src={currentFolio.heroImage} alt={currentFolio.title} />
+                    <div className="page-folio-foot page-folio-foot--right">
+                      <span>ii</span>
                     </div>
-                    <div className="spoon-chapter-plate spoon-chapter-plate--small">
-                      <img src={currentFolio.accentImage} alt={`${currentFolio.title} accent`} />
-                    </div>
-                  </div>
-                  <div className="spoon-pairing">
-                    <div>
-                      <strong>Active Metal &amp; Red:</strong> {activeStoryTitle}
-                    </div>
-                    <div>
-                      <strong>Textile Direction:</strong> {suggestions.textile}
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : null}
+                  </section>
+                </>
+              ) : null}
 
-            {/* TWO-PAGE BOARD SPREAD (Left: Photorealistic White Magnetic Pinboard · Right: Silver Spoon Notes) */}
-            {currentFolio.kind === 'board' && currentBoard ? (
-              <>
-                {/* LEFT PAGE: WHITE MAGNETIC PINBOARD */}
-                <div className="spoon-left-page">
-                  <div className="spoon-board-toolbar">
-                    <div className="spoon-templates" role="group" aria-label="Board template layouts">
-                      {TEMPLATES.map((tpl) => (
-                        <button
-                          key={tpl.id}
-                          type="button"
-                          data-testid={`template-${tpl.id}`}
-                          className={`spoon-tpl-btn${
-                            currentTemplate === tpl.id ? ' spoon-tpl-btn--active' : ''
-                          }`}
-                          onClick={() => handleSelectTemplate(tpl.id)}
-                          title={tpl.desc}
-                        >
-                          {tpl.label}
-                        </button>
-                      ))}
+              {/* ---------- CHAPTER DIVIDER SPREAD ---------- */}
+              {currentFolio.kind === 'chapter' ? (
+                <>
+                  <section className="book-page book-page--left book-chapter-left">
+                    <div className="page-running-head">
+                      <span>CHAPTER {currentFolio.roman}</span>
+                      <span>{currentFolio.folio.split('–')[0]?.trim()}</span>
                     </div>
-
-                    <div className="spoon-board-tools-right">
-                      <button
-                        type="button"
-                        data-testid="toggle-zones"
-                        className={`spoon-mini-btn${zoneSnap ? ' spoon-mini-btn--active' : ''}`}
-                        onClick={() => setZoneSnap((v) => !v)}
-                        title="Toggle soft style-zone snap guides"
-                      >
-                        Zones {zoneSnap ? 'On' : 'Off'}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="upload-photo-btn"
-                        className="spoon-mini-btn"
-                        onClick={() => uploadInputRef.current?.click()}
-                      >
-                        + Pin Photo
-                      </button>
-                      <input
-                        ref={uploadInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePhotoUpload}
-                        style={{ display: 'none' }}
-                      />
-                      <button
-                        type="button"
-                        className="spoon-mini-btn"
-                        onClick={handleResetBoard}
-                        title="Reset board item layout"
-                      >
-                        Reset
-                      </button>
-                    </div>
-                  </div>
-
-                  <div
-                    ref={canvasRef}
-                    className="pinboard-canvas"
-                    data-testid="pinboard-canvas"
-                    onClick={() => setSelectedId(null)}
-                  >
-                    {zoneSnap ? (
-                      <div className="pinboard-zones" aria-hidden>
-                        <div className="pinboard-zone">
-                          <span>I · Autumn–Winter Gothic (McQueen-era)</span>
-                        </div>
-                        <div className="pinboard-zone">
-                          <span>II · Mainstream Low-Key Chic</span>
-                        </div>
+                    <div className="chapter-plates">
+                      <div className="chapter-plate-hero">
+                        <img src={currentFolio.heroImage} alt={currentFolio.title} />
                       </div>
-                    ) : null}
-
-                    {/* Edge-Pinned Colour Strip (held by two metal magnets) */}
-                    <div
-                      className="colour-strip-pinned"
-                      data-testid="edge-colour-strip"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <span className="colour-strip-magnet" aria-hidden />
-                      {palette.map((sw) => {
-                        const isFiltered = activeColourFilter === sw.id;
-                        return (
-                          <button
-                            key={sw.id}
-                            type="button"
-                            data-testid={`strip-colour-${sw.id}`}
-                            className={`colour-strip-chip${
-                              isFiltered ? ' colour-strip-chip--active' : ''
-                            }`}
-                            style={{ background: sw.hex }}
-                            title={`${sw.name} — tap to highlight matching pieces`}
-                            aria-label={`Highlight ${sw.name}`}
-                            aria-pressed={isFiltered}
-                            onClick={() =>
-                              setActiveColourFilter((prev) => (prev === sw.id ? null : sw.id))
-                            }
-                          />
-                        );
-                      })}
-                      <span className="colour-strip-magnet" aria-hidden />
+                      <div className="chapter-plate-accent">
+                        <img src={currentFolio.accentImage} alt="" />
+                      </div>
                     </div>
+                    <div className="page-folio-foot">
+                      <span>{currentFolio.folio.split('–')[0]?.trim()}</span>
+                    </div>
+                  </section>
 
-                    {/* Photorealistic Pinned Items */}
-                    {currentItems.map((item) => {
-                      const isSelected = selectedId === item.id;
-                      const isDragging = draggingId === item.id;
-                      const isSettling = settlingId === item.id;
-                      const isHighlighted =
-                        activeColourFilter !== null && item.colourTag === activeColourFilter;
-                      const isDimmed =
-                        activeColourFilter !== null && item.colourTag !== activeColourFilter;
+                  <section className="book-page book-page--right book-chapter-right">
+                    <div className="page-running-head">
+                      <span>STYLE FAMILY</span>
+                      <span>{currentFolio.folio.split('–')[1]?.trim()}</span>
+                    </div>
+                    <div className="chapter-copy">
+                      <span className="chapter-roman">{currentFolio.roman}</span>
+                      <h1 className="book-display-title book-display-title--xl">
+                        {currentFolio.title}
+                      </h1>
+                      <p className="book-italic-sub">{currentFolio.subtitle}</p>
+                      <p className="book-body-prose">{currentFolio.description}</p>
 
-                      return (
-                        <div
-                          key={item.id}
-                          data-testid={`pinned-item-${item.id}`}
-                          data-colour-tag={item.colourTag}
-                          data-highlighted={isHighlighted ? 'true' : 'false'}
-                          className={`pinned-piece${isSelected ? ' pinned-piece--selected' : ''}${
-                            isDragging ? ' pinned-piece--dragging' : ''
-                          }${isSettling ? ' pinned-piece--settling' : ''}${
-                            isHighlighted ? ' pinned-piece--highlighted' : ''
-                          }${isDimmed ? ' pinned-piece--dimmed' : ''}`}
-                          style={
-                            {
-                              left: `${item.x}%`,
-                              top: `${item.y}%`,
-                              width: `${item.widthPct}%`,
-                              zIndex: item.z,
-                              '--item-rot': `${item.rotation}deg`,
-                              '--item-scale': item.scale,
-                            } as CSSProperties
-                          }
-                          onPointerDown={(e) => handlePiecePointerDown(e, item)}
-                          onPointerMove={handlePointerMove}
-                          onPointerUp={handlePointerUp}
-                          onClick={(e) => e.stopPropagation()}
-                          onWheel={(e) => {
-                            if (!isSelected) return;
-                            e.preventDefault();
-                            handleScaleItem(item.id, e.deltaY < 0 ? 0.08 : -0.08);
-                          }}
-                        >
+                      <div className="chapter-strip-row">
+                        {paletteStrip.map((sw) => (
                           <span
-                            className={`piece-fastener fastener--${item.fastener}`}
-                            aria-hidden
+                            key={sw.id}
+                            className="chapter-strip-dot"
+                            style={{ background: sw.gradient ?? sw.hex }}
+                            title={sw.name}
                           />
+                        ))}
+                      </div>
 
-                          <div
-                            className={`piece-frame${
-                              item.kind === 'swatch'
-                                ? ' piece-frame--swatch'
-                                : item.kind === 'scrap'
-                                  ? ' piece-frame--scrap'
-                                  : ''
-                            }`}
-                          >
-                            <img src={item.imageUrl} alt={item.title} className="piece-img" />
-                            {item.kind !== 'swatch' ? (
-                              <div className="piece-caption">
-                                <span>{item.frenchLabel}</span>
-                                <span
-                                  className="piece-colour-pip"
-                                  style={{ background: swatchById[item.colourTag] }}
-                                />
-                              </div>
-                            ) : null}
-                          </div>
+                      <button
+                        type="button"
+                        className="chapter-open-link"
+                        onClick={() => goToFolio(folioIndex + 1)}
+                      >
+                        Turn to first board →
+                      </button>
+                    </div>
+                    <div className="page-folio-foot page-folio-foot--right">
+                      <span>{currentFolio.folio.split('–')[1]?.trim()}</span>
+                    </div>
+                  </section>
+                </>
+              ) : null}
 
-                          {isSelected ? (
-                            <>
-                              <div
-                                className="piece-scale-bar"
-                                onPointerDown={(e) => e.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  className="piece-scale-btn"
-                                  aria-label="Scale down"
-                                  onClick={() => handleScaleItem(item.id, -0.1)}
-                                >
-                                  −
-                                </button>
-                                <button
-                                  type="button"
-                                  className="piece-scale-btn"
-                                  aria-label="Scale up"
-                                  onClick={() => handleScaleItem(item.id, 0.1)}
-                                >
-                                  +
-                                </button>
-                              </div>
-                              <button
-                                type="button"
-                                data-testid={`rotate-handle-${item.id}`}
-                                className="piece-rotate-handle"
-                                aria-label={`Rotate ${item.title}`}
-                                title="Drag to rotate"
-                                onPointerDown={(e) => handleRotatePointerDown(e, item)}
-                                onPointerMove={handlePointerMove}
-                                onPointerUp={handlePointerUp}
-                              >
-                                ↻
-                              </button>
-                            </>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    className="spoon-running-head"
-                    style={{ borderBottom: 'none', paddingBottom: 0, paddingTop: 10 }}
-                  >
-                    <span>
-                      Drag to move · Scroll or +/− to scale · Drag ↻ to rotate · Tap left strip to
-                      filter colour
-                    </span>
-                    <span className="spoon-folio-num">{currentBoard.folioLeft}</span>
-                  </div>
-                </div>
-
-                {/* RIGHT PAGE: THE SILVER SPOON NOTES PAGE */}
-                <div className="spoon-right-page" data-testid="notes-page">
-                  <div>
-                    <div className="spoon-running-head">
-                      <span>{currentBoard.chapterTitle}</span>
-                      <span className="spoon-folio-num">{currentBoard.folioRight}</span>
+              {/* ---------- BOARD SPREAD (LEFT: PINBOARD IN PAPER, RIGHT: RECIPE NOTES) ---------- */}
+              {currentFolio.kind === 'board' && currentBoardDef ? (
+                <>
+                  {/* LEFT PAGE — Lived-in studio pinboard printed into matte book stock */}
+                  <section className="book-page book-page--left book-board-page">
+                    <div className="page-running-head">
+                      <span>{currentBoardDef.chapterTitle}</span>
+                      <span>p. {currentBoardDef.folioLeft}</span>
                     </div>
 
-                    <h2 className="spoon-page-title">{currentBoard.title}</h2>
-                    <p className="spoon-page-subtitle">{currentBoard.italianSubtitle}</p>
+                    {/* Quiet hairline studio strip: templates + zones + upload */}
+                    <div className="board-margin-tools">
+                      <div className="margin-templates" role="group" aria-label="Template frames">
+                        {TEMPLATES.map((tpl) => (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            className={`margin-tool-btn ${
+                              currentTemplate === tpl.id ? 'is-active' : ''
+                            }`}
+                            onClick={() => applyTemplate(tpl.id)}
+                            data-testid={`template-${tpl.id}`}
+                          >
+                            {tpl.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="margin-actions">
+                        <button
+                          type="button"
+                          className={`margin-tool-btn ${showZones ? 'is-active' : ''}`}
+                          onClick={() => setShowZones((z) => !z)}
+                          data-testid="toggle-zones"
+                        >
+                          Zones
+                        </button>
+                        <button
+                          type="button"
+                          className="margin-tool-btn margin-tool-btn--pin"
+                          onClick={() => uploadInputRef.current?.click()}
+                          data-testid="upload-photo-btn"
+                        >
+                          + Pin photo
+                        </button>
+                        <input
+                          ref={uploadInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="sr-only"
+                          onChange={handleUploadFile}
+                        />
+                      </div>
+                    </div>
 
-                    {/* Colour Strip & Metal / Red Register Controls */}
-                    <div className="spoon-colour-box">
-                      <p className="spoon-section-label">
-                        Palette Strip · Tap a Colour to Highlight Board
-                        {activeColourFilter ? ' (Filtered)' : ''}
-                      </p>
-                      <div className="spoon-swatch-row">
-                        {palette.map((sw) => {
-                          const isFiltered = activeColourFilter === sw.id;
+                    {/* WHITE MATTE PAPER PINBOARD SURFACE */}
+                    <div
+                      ref={boardRef}
+                      className={`pinboard-page-canvas ${
+                        activeColourFilter ? 'pinboard-page-canvas--filtering' : ''
+                      }`}
+                      onPointerMove={onBoardPointerMove}
+                      onPointerUp={onBoardPointerUp}
+                      onPointerCancel={onBoardPointerUp}
+                      onClick={(e) => {
+                        if (e.target === boardRef.current) setSelectedId(null);
+                      }}
+                      data-testid="pinboard-canvas"
+                    >
+                      {/* Optional soft style zones */}
+                      {showZones ? (
+                        <div className="pinboard-zones" aria-hidden>
+                          <div className="pinboard-zone">
+                            <span>I · Antique Gothic, McQueen Era</span>
+                          </div>
+                          <div className="pinboard-zone">
+                            <span>II · Mainstream Low-Key Chic</span>
+                          </div>
+                          <div className="pinboard-zone">
+                            <span>III · East London Spicy-Hot-Chic</span>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {/* Reserved drop-in frame on Chapter III Deadly Doll / Chrome Hearts page */}
+                      {currentBoardDef.reservedHint ? (
+                        <button
+                          type="button"
+                          className="reserved-plate-slot"
+                          onClick={() => uploadInputRef.current?.click()}
+                          data-testid="reserved-upload-slot"
+                        >
+                          <span className="reserved-slot-kicker">DEADLY DOLL · CHROME HEARTS</span>
+                          <span className="reserved-slot-copy">
+                            Tap to pin lookbook plate onto reserved page
+                          </span>
+                        </button>
+                      ) : null}
+
+                      {/* Edge-pinned colour strip */}
+                      <aside
+                        className="edge-palette-strip"
+                        aria-label="Pinned palette strip"
+                        data-testid="edge-colour-strip"
+                      >
+                        <span className="edge-strip-pin" aria-hidden />
+                        {paletteStrip.map((sw) => {
+                          const isFilter = activeColourFilter === sw.id;
                           return (
                             <button
                               key={sw.id}
                               type="button"
-                              data-testid={`notes-colour-${sw.id}`}
-                              className={`spoon-swatch-btn${
-                                isFiltered ? ' spoon-swatch-btn--active' : ''
-                              }`}
+                              className={`edge-swatch ${isFilter ? 'is-selected' : ''}`}
+                              style={{ background: sw.gradient ?? sw.hex }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveColourFilter((curr) =>
+                                  curr === sw.id ? null : sw.id,
+                                );
+                              }}
+                              title={`${sw.name} — tap to highlight matching pieces`}
+                              data-testid={`strip-colour-${sw.id}`}
+                            />
+                          );
+                        })}
+                        {activeColourFilter ? (
+                          <button
+                            type="button"
+                            className="edge-strip-clear"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveColourFilter(null);
+                            }}
+                            title="Clear colour highlight"
+                          >
+                            ×
+                          </button>
+                        ) : null}
+                      </aside>
+
+                      {/* PINNED PLATES — INK ABSORBED INTO MATTE PAPER, NO FLOATING WEB CARDS */}
+                      {currentItems.map((item) => {
+                        const isSelected = selectedId === item.id;
+                        const isHighlighted =
+                          activeColourFilter !== null && item.colourTag === activeColourFilter;
+                        const isDimmed =
+                          activeColourFilter !== null && item.colourTag !== activeColourFilter;
+                        const isSettling = settlingId === item.id;
+
+                        return (
+                          <div
+                            key={item.id}
+                            className={`pinned-piece pinned-piece--${item.fastener} ${
+                              isSelected ? 'pinned-piece--selected' : ''
+                            } ${isHighlighted ? 'pinned-piece--highlighted' : ''} ${
+                              isDimmed ? 'pinned-piece--dimmed' : ''
+                            } ${isSettling ? 'pinned-piece--settling' : ''}`}
+                            style={{
+                              left: `${item.x}%`,
+                              top: `${item.y}%`,
+                              width: `${item.widthPct}%`,
+                              zIndex: item.z,
+                              transform: `rotate(${item.rotation}deg) scale(${item.scale})`,
+                            }}
+                            onPointerDown={(e) => onItemPointerDown(e, item)}
+                            onWheel={(e) => onItemWheel(e, item)}
+                            data-testid={`pinned-${item.id}`}
+                            data-colour-tag={item.colourTag}
+                          >
+                            {/* Physical attachment */}
+                            {item.fastener === 'pin' ? (
+                              <span className="attach attach--pin" aria-hidden />
+                            ) : item.fastener === 'magnet' ? (
+                              <span className="attach attach--magnet" aria-hidden />
+                            ) : item.fastener === 'tape' ? (
+                              <>
+                                <span className="attach attach--tape-l" aria-hidden />
+                                <span className="attach attach--tape-r" aria-hidden />
+                              </>
+                            ) : null}
+
+                            {/* Printed-into-paper plate */}
+                            <div className="paper-plate">
+                              <img
+                                src={item.imageUrl}
+                                alt={item.title}
+                                draggable={false}
+                                className="paper-plate-img"
+                              />
+                              <span className="paper-plate-caption">{item.frenchLabel}</span>
+                            </div>
+
+                            {/* Quiet designer handles on selection */}
+                            {isSelected ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="piece-rotate-handle"
+                                  onPointerDown={(e) => onRotatePointerDown(e, item)}
+                                  title="Drag to rotate"
+                                  aria-label={`Rotate ${item.title}`}
+                                  data-testid={`rotate-handle-${item.id}`}
+                                >
+                                  ↻
+                                </button>
+                                <div className="piece-scale-bar">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      scaleItem(item.id, -0.1);
+                                    }}
+                                    aria-label="Scale down"
+                                  >
+                                    −
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      scaleItem(item.id, 0.1);
+                                    }}
+                                    aria-label="Scale up"
+                                  >
+                                    +
+                                  </button>
+                                  {item.isUserUpload ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        removeUploadedItem(item.id);
+                                      }}
+                                      aria-label="Remove uploaded piece"
+                                    >
+                                      ×
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="page-folio-foot">
+                      <span>{currentBoardDef.folioLeft}</span>
+                      <span className="foot-hint">Drag · scroll to scale · ↻ rotate</span>
+                    </div>
+                  </section>
+
+                  {/* RIGHT PAGE — Recipe-style Silver Spoon notes page */}
+                  <section
+                    className="book-page book-page--right book-notes-page"
+                    data-testid="notes-page"
+                  >
+                    <div className="page-running-head">
+                      <span>NOTES &amp; INGREDIENTS</span>
+                      <span>p. {currentBoardDef.folioRight}</span>
+                    </div>
+
+                    <div className="notes-title-block">
+                      <span className="folio-kicker">
+                        Chapter {STYLE_FAMILY_META[currentBoardDef.styleFamily].roman} ·{' '}
+                        {STYLE_FAMILY_META[currentBoardDef.styleFamily].short}
+                      </span>
+                      <h1 className="book-display-title">{currentBoardDef.title}</h1>
+                      <p className="book-italic-sub">{currentBoardDef.italianSubtitle}</p>
+                    </div>
+
+                    {/* Printed palette strip + quick theme controls */}
+                    <div className="notes-section">
+                      <div className="notes-section-head">
+                        <span>PALETTE STRIP</span>
+                        <span className="notes-story-readout">
+                          {metalInfo.label} · {shapeInfo.label} · {redInfo.label}
+                        </span>
+                      </div>
+
+                      <div className="notes-palette-grid">
+                        {paletteStrip.map((sw) => {
+                          const isFilter = activeColourFilter === sw.id;
+                          return (
+                            <button
+                              key={sw.id}
+                              type="button"
+                              className={`notes-swatch-item ${isFilter ? 'is-active' : ''}`}
                               onClick={() =>
-                                setActiveColourFilter((prev) => (prev === sw.id ? null : sw.id))
+                                setActiveColourFilter((curr) =>
+                                  curr === sw.id ? null : sw.id,
+                                )
                               }
+                              data-testid={`notes-colour-${sw.id}`}
                             >
-                              <span className="spoon-swatch-tile" style={{ background: sw.hex }} />
-                              <span className="spoon-swatch-name">{sw.name}</span>
+                              <span
+                                className="notes-swatch-bar"
+                                style={{ background: sw.gradient ?? sw.hex }}
+                              />
+                              <span className="notes-swatch-name">{sw.name}</span>
                             </button>
                           );
                         })}
                       </div>
 
-                      <div className="spoon-control-row" aria-label="Metallic finish">
-                        <button
-                          type="button"
-                          data-testid="metal-gold"
-                          className={`spoon-chip${
-                            bookTheme.metal === 'gold' ? ' spoon-chip--active' : ''
-                          }`}
-                          onClick={() => setBookTheme((t) => ({ ...t, metal: 'gold' }))}
-                        >
-                          Gold Metallic
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="metal-silver"
-                          className={`spoon-chip${
-                            bookTheme.metal === 'silver' ? ' spoon-chip--active' : ''
-                          }`}
-                          onClick={() => setBookTheme((t) => ({ ...t, metal: 'silver' }))}
-                        >
-                          Silver Metallic
-                        </button>
-                        {METAL_SHAPES.map((sh) => (
-                          <button
-                            key={sh.id}
-                            type="button"
-                            className={`spoon-chip${
-                              bookTheme.metalShape === sh.id ? ' spoon-chip--active' : ''
-                            }`}
-                            onClick={() => setBookTheme((t) => ({ ...t, metalShape: sh.id }))}
-                            title={sh.cue}
-                          >
-                            {sh.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="spoon-control-row" aria-label="Red register">
-                        {RED_REGISTERS.map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            data-testid={`red-${r.id}`}
-                            className={`spoon-chip spoon-chip--red${
-                              bookTheme.red === r.id ? ' spoon-chip--active' : ''
-                            }`}
-                            onClick={() => setBookTheme((t) => ({ ...t, red: r.id }))}
-                            title={r.desc}
-                          >
-                            {r.label}
-                          </button>
-                        ))}
+                      {/* Inline metal / red switches right on the page */}
+                      <div className="notes-tone-inline">
+                        <div className="tone-pair">
+                          {(['gold', 'silver'] as MetalVariant[]).map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              className={`tone-word ${bookTheme.metal === m ? 'is-active' : ''}`}
+                              onClick={() => setMetal(m)}
+                            >
+                              {m === 'gold' ? 'Gold' : 'Silver'}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="tone-sep">/</span>
+                        <div className="tone-pair">
+                          {(['bloody', 'crystal', 'christmas'] as RedRegister[]).map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              className={`tone-word ${bookTheme.red === r ? 'is-active' : ''}`}
+                              onClick={() => setRed(r)}
+                            >
+                              {RED_REGISTERS[r].short} Red
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
 
-                    {/* Selected Piece Colour Retagging */}
+                    {/* Active piece colour re-tagging */}
                     {selectedItem ? (
-                      <div className="spoon-retag-bar" style={{ marginTop: 10 }}>
-                        <span>Tag “{selectedItem.title}”:</span>
-                        <span className="spoon-retag-dots">
-                          {palette.map((sw) => (
+                      <div className="notes-selected-tagger">
+                        <span className="tagger-name">Tag “{selectedItem.title}”</span>
+                        <div className="tagger-dots">
+                          {paletteStrip.map((sw) => (
                             <button
                               key={sw.id}
                               type="button"
-                              className={`spoon-retag-dot${
-                                selectedItem.colourTag === sw.id ? ' spoon-retag-dot--active' : ''
+                              className={`tagger-dot ${
+                                selectedItem.colourTag === sw.id ? 'is-active' : ''
                               }`}
-                              style={{ background: sw.hex }}
+                              style={{ background: sw.gradient ?? sw.hex }}
+                              onClick={() => retagItemColour(selectedItem.id, sw.id)}
                               title={`Tag as ${sw.name}`}
-                              onClick={() => handleRetagSelected(sw.id)}
                             />
                           ))}
-                        </span>
+                        </div>
                       </div>
                     ) : null}
 
-                    {/* Recipe Ingredients List (Pinned Items with Sources) */}
-                    <div style={{ marginTop: 14 }}>
-                      <p className="spoon-section-label">
-                        Ingredients · {currentItems.length} Pinned Pieces
-                      </p>
-                      <ul className="spoon-ingredients">
-                        {currentItems.map((item) => (
-                          <li
-                            key={item.id}
-                            className={`spoon-ingredient${
-                              selectedId === item.id ? ' spoon-ingredient--selected' : ''
-                            }`}
-                            onClick={() => bringToFront(item.id)}
-                          >
-                            <span className="spoon-ingredient-main">
+                    {/* Recipe-style ingredients list */}
+                    <div className="notes-section">
+                      <div className="notes-section-head">
+                        <span>INGREDIENTS · {currentItems.length} PLATES</span>
+                        <span>SOURCE</span>
+                      </div>
+                      <ol className="ingredients-list">
+                        {currentItems.map((it, idx) => {
+                          const sw = paletteStrip.find((s) => s.id === it.colourTag);
+                          const isSel = selectedId === it.id;
+                          return (
+                            <li
+                              key={it.id}
+                              className={`ingredient-row ${isSel ? 'is-selected' : ''}`}
+                              onClick={() => bringToFront(it.id)}
+                            >
+                              <span className="ingredient-num">
+                                {String(idx + 1).padStart(2, '0')}
+                              </span>
                               <span
-                                className="piece-colour-pip"
-                                style={{ background: swatchById[item.colourTag] }}
+                                className="ingredient-swatch"
+                                style={{ background: sw?.gradient ?? sw?.hex }}
                               />
-                              <span className="spoon-ingredient-title">{item.title}</span>
-                            </span>
-                            <span className="spoon-ingredient-source">{item.source}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-
-                  {/* Suggested Pairing + Handwritten-style Annotations */}
-                  <div>
-                    <div className="spoon-pairing">
-                      <div>
-                        <strong>Jewellery:</strong> {suggestions.jewellery}
-                      </div>
-                      <div>
-                        <strong>Lipstick:</strong> {suggestions.lipstick}
-                      </div>
-                      <div>
-                        <strong>Textiles:</strong> {suggestions.textile}
-                      </div>
+                              <span className="ingredient-title">{it.title}</span>
+                              <span className="ingredient-src">{it.source}</span>
+                            </li>
+                          );
+                        })}
+                      </ol>
                     </div>
 
-                    <textarea
-                      aria-label="Handwritten board annotations"
-                      className="spoon-handwriting"
-                      value={notesState[currentBoard.id] ?? currentBoard.defaultNote}
-                      onChange={(e) =>
-                        setNotesState((prev) => ({
-                          ...prev,
-                          [currentBoard.id]: e.target.value,
-                        }))
-                      }
-                    />
-                  </div>
-                </div>
-              </>
-            ) : null}
-          </div>
+                    {/* Matching theme suggestions */}
+                    <div className="notes-pairing-line">
+                      <span>
+                        <strong>Jewel:</strong> {suggestions.jewellery}
+                      </span>
+                      <span>
+                        <strong>Lip:</strong> {suggestions.lipstick}
+                      </span>
+                    </div>
+
+                    {/* Handwritten-style margin annotations */}
+                    <div className="notes-section notes-section--hand">
+                      <label htmlFor="book-annotation" className="notes-section-head">
+                        <span>MARGIN NOTES</span>
+                        <span>saved</span>
+                      </label>
+                      <textarea
+                        id="book-annotation"
+                        className="margin-handwriting"
+                        rows={3}
+                        value={currentNote}
+                        onChange={(e) =>
+                          setNotesState((prev) => ({
+                            ...prev,
+                            [currentBoardDef.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Write a quiet margin note for this board..."
+                      />
+                    </div>
+
+                    <div className="page-folio-foot page-folio-foot--right">
+                      <span>{currentBoardDef.folioRight}</span>
+                    </div>
+                  </section>
+                </>
+              ) : null}
+
+              {/* TACTILE PEELABLE PAGE CORNERS (REAL DRAG-TO-FLIP ON iOS & DESKTOP) */}
+              {folioIndex > 0 ? (
+                <button
+                  type="button"
+                  className="page-corner page-corner--prev"
+                  onPointerDown={(e) => startCornerFlip('prev', e)}
+                  onPointerMove={moveCornerFlip}
+                  onPointerUp={endCornerFlip}
+                  onPointerCancel={endCornerFlip}
+                  aria-label="Turn to previous spread"
+                  title="Drag or tap corner to turn back"
+                  data-testid="page-prev"
+                />
+              ) : null}
+
+              {folioIndex < BOOK_FOLIOS.length - 1 ? (
+                <button
+                  type="button"
+                  className="page-corner page-corner--next"
+                  onPointerDown={(e) => startCornerFlip('next', e)}
+                  onPointerMove={moveCornerFlip}
+                  onPointerUp={endCornerFlip}
+                  onPointerCancel={endCornerFlip}
+                  aria-label="Turn to next spread"
+                  title="Drag or tap corner to turn page"
+                  data-testid="page-next"
+                />
+              ) : null}
+            </div>
+          )}
         </div>
-      </div>
-    </ArcadeLayout>
+
+        {/* Quiet page-number index beneath the open book */}
+        {viewMode === 'book' ? (
+          <footer className="book-folio-bar">
+            <button
+              type="button"
+              className="folio-turn-link"
+              disabled={folioIndex === 0}
+              onClick={() => goToFolio(folioIndex - 1)}
+            >
+              ← Prev
+            </button>
+            <span className="folio-readout" data-testid="folio-readout">
+              p. {currentFolio.folio} · Drag page corner to flip
+            </span>
+            <button
+              type="button"
+              className="folio-turn-link"
+              disabled={folioIndex === BOOK_FOLIOS.length - 1}
+              onClick={() => goToFolio(folioIndex + 1)}
+            >
+              Next →
+            </button>
+          </footer>
+        ) : null}
+      </main>
+    </div>
   );
 }
