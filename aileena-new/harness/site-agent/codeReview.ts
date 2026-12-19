@@ -110,11 +110,11 @@ async function main() {
   const wfText = readFileSync('../.github/workflows/code-mode-review.yml', 'utf8');
   const checksJob = wfText.slice(wfText.indexOf('  checks:'), wfText.indexOf('  review:'));
   const reviewJob = wfText.slice(wfText.indexOf('  review:'));
-  check('workflow: pull_request_target, top-level permissions {}', /pull_request_target:/.test(wfText) && /\npermissions: \{\}\n/.test(wfText));
+  check('workflow: pull_request, top-level permissions {}', /^on:\n  pull_request:$/m.test(wfText) && !/^  pull_request_target:/m.test(wfText) && /\npermissions: \{\}\n/.test(wfText));
   check('workflow: only machina/code-* from this repo', (wfText.match(/startsWith\(github\.event\.pull_request\.head\.ref, 'machina\/code-'\) && github\.event\.pull_request\.head\.repo\.full_name == github\.repository/g) ?? []).length === 2);
   check('workflow: checks job is read-only, no secrets, no cache, no persisted creds', /permissions:\n      contents: read\n    outputs:/.test(checksJob) && !/secrets\./.test(checksJob) && !/cache:/.test(checksJob) && /persist-credentials: false/.test(checksJob));
   check('workflow: outcomes passed as job outputs', /typecheck: \$\{\{ steps\.typecheck\.outcome \}\}/.test(checksJob) && /OUT_TYPECHECK: \$\{\{ needs\.checks\.outputs\.typecheck \}\}/.test(reviewJob));
-  check('workflow: review never checks out PR code and cannot write contents', !/head\.sha \}\}\n/.test(reviewJob.split('env:')[0]) && !/ref: \$\{\{ github\.event\.pull_request\.head/.test(reviewJob) && /contents: read\n      pull-requests: write\n      issues: write/.test(reviewJob) && !/contents: write/.test(wfText));
+  check('workflow: review checks out base SHA only and cannot write contents', /^          ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}$/m.test(reviewJob) && !/head\.sha \}\}\n/.test(reviewJob.split('env:')[0]) && !/ref: \$\{\{ github\.event\.pull_request\.head/.test(reviewJob) && /contents: read\n      pull-requests: write\n      issues: write/.test(reviewJob) && !/contents: write/.test(wfText));
   check('workflow: no approve / merge calls', !/gh pr (merge|review)|\/reviews|\/merge/.test(wfText) && !/\/reviews|\/merge|event: 'APPROVE'/.test(readFileSync('../.github/scripts/code-review.mjs', 'utf8')));
   const am = readFileSync('../.github/workflows/ai-automerge.yml', 'utf8');
   check('automerge: machina/code-* excluded', /!startsWith\(github\.head_ref, 'machina\/code-'\) &&\n      contains\(github\.event\.pull_request\.labels\.\*\.name, 'ai-automerge'\)/.test(am));
