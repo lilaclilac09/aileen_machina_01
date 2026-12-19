@@ -558,40 +558,46 @@
 }
 
 .tools-lab-cover--je-ne-sais-quoi {
-  background:
-    radial-gradient(rgba(20, 17, 12, 0.05) 1px, transparent 0) 0 0 / 14px 14px,
-    #f4efe6;
+  background: radial-gradient(ellipse at 18% 12%, #fffcf6 0%, #f7f3ec 58%, #ece6dc 100%);
 }
 
 .tools-lab-jnsq {
   position: absolute;
-  inset: 20% 12%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 8px;
-  color: #14110c;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 0.68rem;
-  letter-spacing: 0.14em;
+  inset: 0;
+  overflow: hidden;
 }
 
-.tools-lab-jnsq > span:not(.tools-lab-jnsq-swatches) {
-  border-bottom: 1px solid rgba(20, 17, 12, 0.16);
-  padding-bottom: 4px;
+.tools-lab-jnsq-plate {
+  position: absolute;
+  object-fit: cover;
+  background: #fdfbf7;
+  padding: 5px 5px 14px;
+  box-shadow: 4px 10px 22px rgba(22, 16, 11, 0.22);
 }
 
-.tools-lab-jnsq-swatches {
-  display: flex;
-  gap: 6px;
-  padding-top: 2px;
+.tools-lab-jnsq-plate--left {
+  width: 34%;
+  height: 66%;
+  top: 16%;
+  left: 10%;
+  transform: rotate(-3deg);
 }
 
-.tools-lab-jnsq-swatches i {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  border: 1px solid rgba(20, 17, 12, 0.22);
+.tools-lab-jnsq-plate--center {
+  width: 36%;
+  height: 60%;
+  top: 22%;
+  left: 33%;
+  z-index: 2;
+  transform: rotate(1.5deg);
+}
+
+.tools-lab-jnsq-plate--right {
+  width: 28%;
+  height: 66%;
+  top: 14%;
+  right: 9%;
+  transform: rotate(4deg);
 }
 
 .tools-lab-cover--intent {
