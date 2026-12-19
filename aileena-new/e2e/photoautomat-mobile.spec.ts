@@ -185,26 +185,15 @@ test('Y2K follows a moving sitter and clears the mask when they leave', async ({
   }
 });
 
-test('music loads only on request and closing removes the player', async ({ page }) => {
-  const music = page.getByTestId('foto-sound');
-  const player = page.locator('#foto-music iframe');
-  await expect(player).toHaveCount(0);
-  await music.tap();
-  await expect(player).toHaveAttribute('src', /^https:\/\/embed\.music\.apple\.com\/.*\?i=1842356703$/);
-  if (process.env.VERIFY_APPLE_MUSIC === '1') {
-    const frame = player.contentFrame();
-    const play = frame.getByRole('button', { name: /^play$/i });
-    await play.tap();
-    const pause = frame.getByRole('button', { name: /^pause$/i });
-    await expect(pause).toBeVisible();
-    await expect(frame.getByText(/^0:0[1-9]$/)).toBeVisible();
-    await page.screenshot({ path: join(output, 'music-playing.png'), scale: 'css' });
-    await pause.tap();
-    await expect(play).toBeVisible();
-  }
-  await music.tap();
-  await expect(player).toHaveCount(0);
+test('the booth and cabin have no music control or player', async ({ page }) => {
+  const music = page.getByTestId('foto-root').locator('audio, iframe[src*="music.apple.com"], [data-testid="foto-sound"]');
   await expect(page.getByTestId('foto-enter')).toBeInViewport();
+  await expect(music).toHaveCount(0);
+  await page.getByTestId('foto-enter').tap();
+  await expect(page.getByTestId('foto-out')).toBeVisible();
+  await expect(music).toHaveCount(0);
+  expect(await page.evaluate(() => performance.getEntriesByType('resource')
+    .some(entry => entry.name.includes('music.apple.com')))).toBe(false);
 });
 
 test('bedazzle the sample or a fresh strip and display it privately on the booth', async ({ page }) => {
