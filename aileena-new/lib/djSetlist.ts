@@ -238,6 +238,7 @@ export const DECK_LIBRARY_TRACKS: DeckTrack[] = [
   { id: '2Wi5ubKr8zSk8L3CLemyS4', title: 'Tank!', artist: 'SEATBELTS', album: 'COWBOY BEBOP (Original Motion Picture Soundtrack)', bpm: 120, key: '4A', dur: 210, thumb: 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02e90a54d6e31d9ff3f1d566fa' },
   { id: '5Cmf3LmbLd9g79rS55X7qK', title: 'The Real Folk Blues', artist: 'Mai Yamane', album: 'COWBOY BEBOP Vitaminless', bpm: 120, key: '4A', dur: 377, thumb: 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02280bad19713881390e507c5d' },
   { id: '6X1yT94KVkmAgIGJoCRLFw', title: 'Pearls', artist: 'SEATBELTS', album: 'COWBOY BEBOP Tank! the! Best!', bpm: 120, key: '4A', dur: 285, thumb: 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02a9e63ab423972dd5607cec2e' },
+  { id: '3FnDv33WrrMtuEr7hNR3ev', title: 'Boy in Luv', artist: 'BTS', bpm: 128, key: '4A', dur: 230, thumb: 'https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02ab9433cc4b9cda9431be879a' },
 ];
 
 /** Top /sound decks stay on Kiwi / Only Angel when the carousel library grows. */
