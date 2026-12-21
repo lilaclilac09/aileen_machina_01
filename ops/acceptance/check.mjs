@@ -31,12 +31,23 @@ const normalize = name => {
 export function sections(body) {
   const result = {};
   let current;
+  let fence;
+  let fieldInFence = false;
   for (const line of clean(body).split(/\r?\n/)) {
-    if (/^\s*(?:`{3,}|~{3,})/.test(line)) continue;
+    const marker = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1].startsWith(fence) && !marker[2].trim()) {
+        fence = undefined;
+        if (fieldInFence) current = undefined;
+      }
+      continue;
+    }
     const heading = line.match(/^\s*#{1,6}\s+(.+?)\s*#*$/);
     const key = line.match(/^\s*(?:[-*]\s+)?(?:\*\*)?([\w /?]+?)(?:\*\*)?:\s*(.*)$/);
     if (heading || (key && fields.includes(normalize(key[1])))) {
       current = normalize((heading ?? key)[1]);
+      fieldInFence = Boolean(fence);
       result[current] = (result[current] ?? '') + (key ? key[2] : '') + '\n';
     } else if (current) result[current] += line + '\n';
   }
