@@ -343,7 +343,7 @@ function buildLatestMarkdown(
   genre: string,
   generatedAt: string,
 ): string {
-  const recentPlayer = snapshot.playerTracks.slice(-8).reverse();
+  const recentPlayer = snapshot.playerTracks.slice(0, 8);
   const recentArticles = snapshot.articles.slice(0, 8);
 
   return `---
@@ -367,7 +367,7 @@ ${snapshot.curatedSet.map(formatTrackLine).join('\n')}
 
 ## Player deck — newest additions (\`/sound\`)
 
-Last ${recentPlayer.length} tracks in \`lib/djSetlist.ts\` \`DECK_LIBRARY_TRACKS\` (end of array = most recently added):
+Last ${recentPlayer.length} tracks in \`lib/djSetlist.ts\` \`DECK_LIBRARY_TRACKS\` (front of array = most recently added):
 
 ${recentPlayer.map(formatTrackLine).join('\n') || '_none_'}
 
