@@ -183,9 +183,13 @@ export const DJ_SET_TRACKS: DjSetTrack[] = [
 /**
  * Full Machina deck library that lived in DJStation before the handoff-only cut.
  * Spotify id is the track `id` (22-char). Keep these in the carousel with the handoff set.
- * Chronological add order (oldest first). Append new tracks at the end — do not prepend.
+ * Newest first — most recently added tracks sit at the front of the array.
+ * Append-at-end was the old convention; the carousel shows the front first.
  */
 export const DECK_LIBRARY_TRACKS: DeckTrack[] = [
+  { id: '66NpSmJUKMXfrCgCUhR71F', title: 'Fire Tree', artist: 'RYUL', album: 'Fire Tree - Single', bpm: 120, key: '4A', dur: 145, thumb: 'https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e021a67df33519b51a500965476' },
+  { id: '1CiEIhtCP7roJORy64LWlK', title: 'Separation', artist: 'Westwood, onlywoke', album: 'Glamour', bpm: 120, key: '4A', dur: 171, thumb: 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02f8ce34b9a90d923d64fa9a3d' },
+  { id: '0QXLSl3g5QcvToxtHhFNZd', title: 'Ur All Mine', artist: 'Westwood', album: 'Glamour: Deluxe', bpm: 120, key: '4A', dur: 146, thumb: 'https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02e9357f5e04fe326c1ce0d725' },
   { id: '189lkmwebOMpyLoyx1zkCS', title: 'Intro', bpm: 112, key: '4A', dur: 102, thumb: 'https://i.scdn.co/image/ab67616d0000b273fca7f5aebfb6010c6da60e00' },
   { id: '7Gi8h4mk92A5akMQBGnDXj', title: 'Berlin', bpm: 125, key: '6A', dur: 200, thumb: '/berlin.jpg' },
   { id: "4DBeUcBD2zVZzhf2oX1PLc", title: "I Can't Quit", bpm: 124, key: '2A', dur: 195, thumb: 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e028508f29ab91bfcce74f86ef5' },
@@ -238,6 +242,7 @@ export const DECK_LIBRARY_TRACKS: DeckTrack[] = [
   { id: '2Wi5ubKr8zSk8L3CLemyS4', title: 'Tank!', artist: 'SEATBELTS', album: 'COWBOY BEBOP (Original Motion Picture Soundtrack)', bpm: 120, key: '4A', dur: 210, thumb: 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02e90a54d6e31d9ff3f1d566fa' },
   { id: '5Cmf3LmbLd9g79rS55X7qK', title: 'The Real Folk Blues', artist: 'Mai Yamane', album: 'COWBOY BEBOP Vitaminless', bpm: 120, key: '4A', dur: 377, thumb: 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02280bad19713881390e507c5d' },
   { id: '6X1yT94KVkmAgIGJoCRLFw', title: 'Pearls', artist: 'SEATBELTS', album: 'COWBOY BEBOP Tank! the! Best!', bpm: 120, key: '4A', dur: 285, thumb: 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02a9e63ab423972dd5607cec2e' },
+  { id: '3FnDv33WrrMtuEr7hNR3ev', title: 'Boy in Luv', artist: 'BTS', bpm: 128, key: '4A', dur: 230, thumb: 'https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02ab9433cc4b9cda9431be879a' },
 ];
 
 /** Top /sound decks stay on Kiwi / Only Angel when the carousel library grows. */
