@@ -516,7 +516,7 @@ function PlaylistCarousel({
   const [isDragging, setIsDragging] = useState(false);
   const finePointer = useFinePointer();
 
-  // Newest-first display (allDeckTracks() reverses append-only source arrays and drops duplicate IDs).
+  // Newest-first display (allDeckTracks() leads with DECK_LIBRARY_TRACKS and drops duplicate IDs).
 
   // Resolve missing/placeholder covers in the visitor's browser via Spotify
   // oEmbed. The server side can't reach api.spotify.com from the sandbox, but

@@ -266,10 +266,14 @@ export function djSetToDeckTracks(): DeckTrack[] {
 /**
  * Everything shown in the /sound deck carousel, most recently added upfront
  * (newest first), with duplicate track IDs automatically dropped.
- * Source arrays remain append-only so /addmusic appends at the end.
+ * Source arrays remain append-only so /addmusic appends at the end;
+ * DECK_LIBRARY_TRACKS is prepended (newest first) so the carousel leads with
+ * what was just added.
  */
 export function allDeckTracks(): DeckTrack[] {
-  const combined = [...djSetToDeckTracks(), ...DECK_LIBRARY_TRACKS].reverse();
+  // Newest-first: DECK_LIBRARY_TRACKS is prepended (newest at index 0),
+  // and the handoff set follows. The old reverse() was for append-only arrays.
+  const combined = [...DECK_LIBRARY_TRACKS, ...djSetToDeckTracks()];
   const seen = new Set<string>();
   const deduped: DeckTrack[] = [];
   for (const track of combined) {
