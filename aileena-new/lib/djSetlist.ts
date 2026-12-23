@@ -187,7 +187,7 @@ export const DJ_SET_TRACKS: DjSetTrack[] = [
  * Append-at-end was the old convention; the carousel shows the front first.
  */
 export const DECK_LIBRARY_TRACKS: DeckTrack[] = [
-  { id: '66NpSmJUKMXfrCgCUhR71F', title: 'Fire Tree', artist: 'RYUL', album: 'Fire Tree - Single', bpm: 120, key: '4A', dur: 146, thumb: 'https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e021a67df33519b51a500965476' },
+  { id: '66NpSmJUKMXfrCgCUhR71F', title: 'Fire Tree', artist: 'RYUL', album: 'Fire Tree - Single', bpm: 133, key: '4A', dur: 146, thumb: 'https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e021a67df33519b51a500965476' },
   { id: '1CiEIhtCP7roJORy64LWlK', title: 'Separation', artist: 'Westwood, onlywoke', album: 'Glamour', bpm: 120, key: '4A', dur: 171, thumb: 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02f8ce34b9a90d923d64fa9a3d' },
   { id: '0QXLSl3g5QcvToxtHhFNZd', title: 'Ur All Mine', artist: 'Westwood', album: 'Glamour: Deluxe', bpm: 120, key: '4A', dur: 146, thumb: 'https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02e9357f5e04fe326c1ce0d725' },
   { id: '189lkmwebOMpyLoyx1zkCS', title: 'Intro', bpm: 112, key: '4A', dur: 102, thumb: 'https://i.scdn.co/image/ab67616d0000b273fca7f5aebfb6010c6da60e00' },
