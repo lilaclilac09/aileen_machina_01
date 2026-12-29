@@ -1,6 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const baseURL = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const fakeCam = process.env.FAKE_CAM || 'test/fixtures/booth/fake-cam.y4m';
+const fakeCamPath = `${__dirname}/${fakeCam}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -20,7 +22,7 @@ export default defineConfig({
         '--autoplay-policy=no-user-gesture-required',
         '--use-fake-device-for-media-stream',
         '--use-fake-ui-for-media-stream',
-        `--use-file-for-fake-video-capture=${__dirname}/test/fixtures/booth/fake-cam.y4m`,
+        `--use-file-for-fake-video-capture=${fakeCamPath}`,
       ],
     },
   },
@@ -34,7 +36,7 @@ export default defineConfig({
             '--autoplay-policy=no-user-gesture-required',
             '--use-fake-device-for-media-stream',
             '--use-fake-ui-for-media-stream',
-        `--use-file-for-fake-video-capture=${__dirname}/test/fixtures/booth/fake-cam.y4m`,
+        `--use-file-for-fake-video-capture=${fakeCamPath}`,
           ],
         },
       },

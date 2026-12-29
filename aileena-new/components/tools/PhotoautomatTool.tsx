@@ -71,7 +71,7 @@ async function loadCatDetector(): Promise<CocoModel> {
         import('@tensorflow-models/coco-ssd'),
         import('@tensorflow/tfjs'), // peer backend — loaded for side effects
       ]);
-      return cocoSsd.load({ base: 'lite_mobilenet_v2' }) as Promise<CocoModel>;
+      return cocoSsd.load({ base: 'lite_mobilenet_v2', modelUrl: '/tools/photoautomat/coco-ssd/model.json' }) as Promise<CocoModel>;
     })().catch((err) => {
       cachedCatModelPromise = null;
       throw err;
@@ -185,6 +185,7 @@ export default function PhotoautomatTool() {
   const catModeRef = useRef(false);
   const [catSim, setCatSim] = useState(false);
   const [catSimJumped, setCatSimJumped] = useState(false);
+  const [catAutoFailed, setCatAutoFailed] = useState(false);
   const catSimRef = useRef<CatJumpCamera | null>(null);
   const cameraRequest = useRef(0);
   const [moodboardStrips, setMoodboardStrips] = useState<MoodboardStrip[]>([]);
@@ -571,7 +572,8 @@ export default function PhotoautomatTool() {
       try {
         model = await loadCatDetector();
       } catch {
-        // Stay silent if offline/blocked so humans are never false-triggered.
+        // Never auto-shoot off a broken detector — flag it so the user knows.
+        setCatAutoFailed(true);
         return;
       }
       if (cancelled || !model) return;
@@ -1154,6 +1156,11 @@ export default function PhotoautomatTool() {
               >
                 {tx.simulate}
               </button>
+              {catAuto && catAutoFailed ? (
+                <div className="foto-cat-watch is-warn" data-testid="foto-cat-unavailable" role="status">
+                  {tx.catAutoUnavailable}
+                </div>
+              ) : null}
             </div>
           ) : null}
           {phase === 'ready' && cameras.length > 1 ? (

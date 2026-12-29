@@ -24,6 +24,15 @@ type Props = {
   onReset?: () => void;
 };
 
+type DragState = {
+  id: number;
+  index: number;
+  dx: number;
+  dy: number;
+  start: Gem[];
+  dropOff: boolean;
+};
+
 export default function StripJewels({ design, onClose, onApply, onDisplay, onReset }: Props) {
   const { language } = useLanguage();
   const tx = t[language].tools.photoAutomat.jewels;
@@ -33,7 +42,10 @@ export default function StripJewels({ design, onClose, onApply, onDisplay, onRes
   const [radius, setRadius] = useState(58);
   const [gems, setGems] = useState(design.gems);
   const [history, setHistory] = useState<Gem[][]>([]);
-  const drag = useRef<{ id: number; index: number; dx: number; dy: number; start: Gem[] } | null>(null);
+  const drag = useRef<DragState | null>(null);
+  const lastTap = useRef<{ t: number; id: number }>({ t: 0, id: -1 });
+  const pending = useRef<{ x: number; y: number } | null>(null);
+  const raf = useRef(0);
   const { paper } = design;
 
   useEffect(() => {
@@ -62,12 +74,23 @@ export default function StripJewels({ design, onClose, onApply, onDisplay, onRes
     event.currentTarget.setPointerCapture(event.pointerId);
     const { x, y } = position(event);
     let index = gems.length - 1;
-    while (index >= 0 && Math.hypot(gems[index].x - x, gems[index].y - y) > gems[index].radius) index--;
+    while (index >= 0 && Math.hypot(gems[index].x - x, gems[index].y - y) > Math.max(gems[index].radius + 10, 30)) index--;
     const hit = gems[index];
+    // double-tap / double-click on a gem removes it
+    if (hit) {
+      const now = performance.now();
+      if (lastTap.current.id === index && now - lastTap.current.t < 320) {
+        setHistory(previous => [...previous.slice(-49), gems]);
+        setGems(gems.filter((_, i) => i !== index));
+        lastTap.current = { t: 0, id: -1 };
+        return;
+      }
+      lastTap.current = { t: now, id: index };
+    }
     setHistory(previous => [...previous.slice(-49), gems]);
     drag.current = {
       id: event.pointerId, index: hit ? index : gems.length, start: gems,
-      dx: hit ? hit.x - x : 0, dy: hit ? hit.y - y : 0,
+      dx: hit ? hit.x - x : 0, dy: hit ? hit.y - y : 0, dropOff: false,
     };
     if (!hit) setGems([...gems, { stone, x, y, radius }]);
   }
@@ -76,19 +99,32 @@ export default function StripJewels({ design, onClose, onApply, onDisplay, onRes
     const held = drag.current;
     if (!held || held.id !== event.pointerId) return;
     const { x, y } = position(event);
-    setGems(current => current.map((gem, i) => i === held.index ? {
-      ...gem,
-      x: Math.max(0, Math.min(paper.width, x + held.dx)),
-      y: Math.max(0, Math.min(paper.height, y + held.dy)),
-    } : gem));
+    held.dropOff = y > paper.height + 24;
+    pending.current = { x, y };
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      const p = pending.current;
+      const state = drag.current;
+      if (!p || !state) return;
+      setGems(current => current.map((gem, i) => i === state.index ? {
+        ...gem,
+        x: Math.max(0, Math.min(paper.width, p.x + state.dx)),
+        y: Math.max(0, Math.min(paper.height, p.y + state.dy)),
+      } : gem));
+    });
   }
 
   function finish(event: PointerEvent<HTMLCanvasElement>) {
     const held = drag.current;
     if (!held || held.id !== event.pointerId) return;
-    if (event.type === 'pointercancel' || held.start === gems) {
-      setHistory(previous => previous.slice(0, -1));
-      setGems(held.start);
+    if (raf.current) { cancelAnimationFrame(raf.current); raf.current = 0; }
+    if (held.dropOff) {
+      // dropped outside the strip => remove the gem
+      setGems(current => current.filter((_, i) => i !== held.index));
+      lastTap.current = { t: 0, id: -1 };
+      drag.current = null;
+      return;
     }
     drag.current = null;
   }

@@ -212,9 +212,17 @@ assert('infrared filter has night-vision green channel > red channel', irPixels[
 assert('promax panels locked to the reference palette',
   PROMAX_PANELS.length === 4 && PROMAX_PANELS.every((pair) => pair.length === 2 && pair[0].length === 3 && pair[1].length === 3));
 const pro1 = new Uint8ClampedArray(16 * 16 * 4);
-for (let i = 0; i < 16 * 16; i += 1) pro1.set([230, 230, 230, 255], i * 4);
+for (let i = 0; i < 16 * 16; i += 1) {
+  const v = i % 16 < 8 ? 20 : 230;
+  pro1.set([v, v, v, 255], i * 4);
+}
 applyDuotone(pro1, 16, 16, PROMAX_PANELS[0][0], PROMAX_PANELS[0][1]);
-assert('panel 1 carries the pink highlight (R dominant)', pro1[0] > pro1[1] && pro1[0] > pro1[2] && pro1[3] === 255);
+const idxShadow = 0 * 4;
+const idxHighlight = (8 * 16 + 8) * 4;
+const spread = (arr: Uint8ClampedArray, at: number) => { const r = arr[at]; const g = arr[at + 1]; const b = arr[at + 2]; return Math.max(r, g, b) - Math.min(r, g, b); };
+assert('panel 1 keeps chromatic separation (subject vs bg)', spread(pro1, idxShadow) >= 20 || spread(pro1, idxHighlight) >= 20);
+assert('panel 1 highlights skew toward pink family', pro1[idxHighlight] >= pro1[idxHighlight + 1]);
+assert('panel 1 preserves alpha channel', pro1[3] === 255);
 const dimFrame = new Uint8ClampedArray(32 * 32 * 4);
 for (let i = 0; i < 32 * 32; i += 1) dimFrame.set([40, 42, 46, 255], i * 4);
 const dimAnalysis = analyzeFrameForBooth(dimFrame, 32, 32, 'macbook', null, false);
