@@ -277,10 +277,10 @@
 
 .foto-print,
 .foto-share-dialog {
-  --rose: #a4355a;
-  --plum: #522237;
-  --muted: #805363;
-  --cream: #fffaf7;
+  --rose: #8b5e53;
+  --plum: #2b2521;
+  --muted: #7d7166;
+  --cream: #fbfaf7;
   position: fixed;
   inset: 0;
   border: 0;
@@ -314,7 +314,10 @@
   height: 100dvh;
   max-height: none;
   margin: 0;
-  background: linear-gradient(#fffaf6, #ffdfE7 48%, #fffaf6);
+  background: #faf8f5;
+  background-image: radial-gradient(circle at 18% 22%, #ece8dd 1.2px, transparent 1.2px), radial-gradient(circle at 74% 68%, #ece8dd 1.2px, transparent 1.2px);
+  background-size: 46px 46px, 34px 34px;
+  background-position: 0 0, 12px 19px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -357,8 +360,8 @@
   position: relative;
   height: min(94cqh, 148cqw, 780px);
   aspect-ratio: 640 / 2446;
-  transform: rotate(4deg);
-  box-shadow: 5px 10px 20px #88314e40;
+  transform: none;
+  box-shadow: 0 14px 34px rgba(43, 37, 33, 0.08);
 }
 
 .foto-sheet {
@@ -368,26 +371,9 @@
 }
 
 .foto-paper .foto-ribbon {
-  position: absolute;
-  width: 58%;
-  top: -2%;
-  right: -21%;
-  transform: rotate(-4deg);
-  color: var(--rose);
-  pointer-events: none;
+  display: none;
 }
 
-.foto-print[data-print-format='strip'] .foto-keepsake::before,
-.foto-print[data-print-format='strip'] .foto-keepsake::after {
-  content: '✦';
-  color: #d78298;
-  position: absolute;
-  font-size: 24px;
-  transform: scaleX(.72);
-}
-
-.foto-keepsake::before { top: 21%; left: 16%; }
-.foto-keepsake::after { bottom: 21%; right: 16%; }
 
 .foto-privacy {
   font-size: 14px;
@@ -1322,5 +1308,5 @@
   width: min(96%, 1120px);
   height: auto;
   aspect-ratio: 2398 / 688;
-  transform: rotate(2deg);
+  transform: none;
 }

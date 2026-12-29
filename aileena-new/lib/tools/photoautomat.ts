@@ -348,10 +348,10 @@ export function applyPhotoFilter(
   if (filter === 'promax1' || filter === 'promax2' || filter === 'promax3' || filter === 'promax4') {
     // PRO MAX contrast duotones: strong S-curve contrast with grain + corner falloff retained
     const DUOTONES: Record<string, [number, number, number, number, number, number]> = {
-      promax1: [255, 47, 136, 61, 255, 110], // strawberry ↔ mint
-      promax2: [255, 233, 60, 123, 47, 247], // tiger ↔ plum
-      promax3: [43, 107, 255, 255, 64, 64], // blue ↔ chili
-      promax4: [159, 245, 210, 31, 75, 255], // mint ↔ pacific blue
+      promax1: [18, 94, 99, 255, 91, 168], // teal portrait on hot pink
+      promax2: [90, 22, 128, 255, 212, 0], // purple on yellow
+      promax3: [166, 58, 30, 20, 80, 255], // red/brown on royal blue
+      promax4: [30, 70, 184, 159, 245, 210], // blue on mint
     };
     const [sr, sg, sb, hr, hg, hb] = DUOTONES[filter];
     const cxp = width / 2;
@@ -700,17 +700,22 @@ function paintMask(
   }
 }
 
-export function printFrame(raw: HTMLCanvasElement, filter: PhotoFilterId, cat: boolean, faces: Face[] = []) {
+export const PROMAX_MIX = ['promax1', 'promax2', 'promax3', 'promax4'] as const;
+export function printFrame(raw: HTMLCanvasElement, filter: PhotoFilterId, cat: boolean, faces: Face[] = [], panelIndex?: number) {
+  const mix: PhotoFilterId =
+    filter.startsWith('promax') && panelIndex != null
+      ? PROMAX_MIX[((panelIndex % 4) + 4) % 4]
+      : filter;
   const frame = document.createElement('canvas');
   frame.width = raw.width;
   frame.height = raw.height;
   const ctx = frame.getContext('2d')!;
   ctx.drawImage(raw, 0, 0);
   const image = ctx.getImageData(0, 0, frame.width, frame.height);
-  if (filter === 'y2k') shapeFaces(image, faces);
-  applyPhotoFilter(image.data, frame.width, frame.height, filter);
+  if (mix === 'y2k') shapeFaces(image, faces);
+  applyPhotoFilter(image.data, frame.width, frame.height, mix);
   ctx.putImageData(image, 0, 0);
-  if (filter === 'y2k') paintPurikura(ctx, cat, faces);
+  if (mix === 'y2k') paintPurikura(ctx, cat, faces);
   return frame;
 }
 
@@ -739,11 +744,11 @@ export function composeSheet(frames: HTMLCanvasElement[], filter: PhotoFilterId 
   if (!ctx) return canvas;
   if (filter === 'y2k') {
     const foil = ctx.createLinearGradient(0, 0, width, height);
-    ['#ff83c9', '#ffdef1', '#cdbaff', '#ff93cc', '#fff0fa'].forEach((color, index) =>
+    ['#f0d8e8', '#f6ecf5', '#ded3ef', '#ecdcef', '#f6f1f8'].forEach((color, index) =>
       foil.addColorStop(index / 4, color));
     ctx.fillStyle = foil;
   } else {
-    ctx.fillStyle = '#f5f4f0';
+    ctx.fillStyle = '#f8f7f2'; // warm ivory — clean K-booth paper
   }
   ctx.fillRect(0, 0, width, height);
   const cells = stripCells(undefined, layout);
@@ -756,21 +761,27 @@ export function composeSheet(frames: HTMLCanvasElement[], filter: PhotoFilterId 
     ctx.clip();
     coverDraw(ctx, frame, cell.x, cell.y, cell.w, cell.h, frame.width, frame.height);
     ctx.restore();
-    ctx.strokeStyle = 'rgba(30, 30, 30, 0.16)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(55, 48, 40, 0.18)';
+    ctx.lineWidth = 1;
     ctx.strokeRect(cell.x + 0.5, cell.y + 0.5, cell.w - 1, cell.h - 1);
   });
-  ctx.fillStyle = 'rgba(30, 30, 30, 0.42)';
-  ctx.font = '22px "Courier New", ui-monospace, monospace';
+  ctx.textAlign = 'center';
   if (filter === 'y2k') {
-    ctx.fillStyle = '#9c195f';
-    ctx.font = 'italic bold 32px Georgia, serif';
-    ctx.fillText('Photoautomat  /  Y2K', STRIP_MARGIN, height - 28);
-    ctx.font = 'bold 23px monospace';
-    ctx.fillText('BERLIN  2000', width - 205, height - 28);
+    ctx.fillStyle = '#7a4c7c';
+    ctx.font = 'italic 21px Georgia, "Times New Roman", serif';
+    ctx.fillText('Photoautomat', width / 2, height - 42);
+    ctx.fillStyle = '#a596b2';
+    ctx.font = '14px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillText('BERLIN  2000', width / 2, height - 16);
   } else {
-    ctx.fillText('PHOTOAUTOMAT  ·  BERLIN', STRIP_MARGIN, height - 22);
+    ctx.fillStyle = '#6e6257';
+    ctx.font = 'italic 21px Georgia, "Times New Roman", serif';
+    ctx.fillText('Photoautomat', width / 2, height - 48);
+    ctx.fillStyle = '#a99f92';
+    ctx.font = '14px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillText('B E R L I N', width / 2, height - 20);
   }
+  ctx.textAlign = 'left';
   return canvas;
 }
 

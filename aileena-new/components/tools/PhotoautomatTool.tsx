@@ -446,7 +446,7 @@ export default function PhotoautomatTool() {
 
   const renderPrints = useCallback((grade: PhotoFilterId, nextLayout?: StripLayout) => {
     const useLayout = nextLayout ?? layoutRef.current;
-    const frames = framesRef.current.map(({ raw, faces }) => printFrame(raw, grade, lastWasCatRef.current, faces));
+    const frames = framesRef.current.map(({ raw, faces }, index) => printFrame(raw, grade, lastWasCatRef.current, faces, index));
     const design = { paper: composeSheet(frames, grade, useLayout), gems: printDesign.current?.gems ?? [] };
     printDesign.current = design;
     const sheet = decorate(design);
@@ -956,43 +956,6 @@ export default function PhotoautomatTool() {
           </header>
           {editing && (
             <div className="foto-edit-controls">
-            <div
-              className="foto-print-modes"
-              data-testid="foto-print-modes"
-              role="tablist"
-              aria-label="Print format"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={printFormat === 'strip'}
-                className={printFormat === 'strip' ? 'is-active' : ''}
-                data-testid="foto-mode-strip"
-                onClick={() => setPrintFormat('strip')}
-              >
-                {tx.printStrip}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={printFormat === 'lenticular'}
-                className={printFormat === 'lenticular' ? 'is-active' : ''}
-                data-testid="foto-mode-lenticular"
-                onClick={openLenticular}
-              >
-                {tx.printLenticular}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={printFormat === 'double'}
-                className={printFormat === 'double' ? 'is-active' : ''}
-                data-testid="foto-mode-double"
-                onClick={() => setPrintFormat('double')}
-              >
-                {tx.printDouble}
-              </button>
-            </div>
               {printFormat === 'strip' && (
                 <div className="foto-layout-modes" data-testid="foto-layout-modes" role="group" aria-label={tx.layoutLabel}>
                   {(['vertical', 'horizontal'] as const).map((id) => (
