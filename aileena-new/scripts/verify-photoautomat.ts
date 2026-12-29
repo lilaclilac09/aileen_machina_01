@@ -6,6 +6,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   analogLuma,
+  applyDuotone,
+  PROMAX_PANELS,
   analyzeFrameForBooth,
   applyFilmStill,
   applyPhotoFilter,
@@ -198,7 +200,7 @@ assert('strip is taken by hand', stage.includes('takeStrip') && !lib.includes('S
 assert('square glass ratio', lib.includes('FRAME_RATIO = 1;'));
 
 // New feature checks: curated filters, IR camera, MacBook/Phone angle analyzer
-assert('ten filters including infrared, Y2K and the promax set', PHOTO_FILTERS.length === 10 && PHOTO_FILTERS.includes('infrared') && PHOTO_FILTERS.includes('y2k') && PHOTO_FILTERS.includes('promax1') && PHOTO_FILTERS.includes('promax4'));
+assert('seven filters including infrared, Y2K and the single promax', PHOTO_FILTERS.length === 7 && PHOTO_FILTERS.includes('infrared') && PHOTO_FILTERS.includes('y2k') && PHOTO_FILTERS.includes('promax'));
 const flash = new Uint8ClampedArray([110, 110, 110, 255]);
 applyPhotoFilter(flash, 1, 1, 'y2k');
 assert('Y2K lifts midtones with lavender flash', flash[2] > flash[0] && flash[0] > flash[1] && flash[1] > 110 && flash[3] === 255);
@@ -207,10 +209,12 @@ for (let i = 0; i < 16 * 16; i += 1) irPixels.set([120, 120, 120, 255], i * 4);
 applyPhotoFilter(irPixels, 16, 16, 'infrared');
 assert('infrared filter has night-vision green channel > red channel', irPixels[1] > irPixels[0]);
 
+assert('promax panels locked to the reference palette',
+  PROMAX_PANELS.length === 4 && PROMAX_PANELS.every((pair) => pair.length === 2 && pair[0].length === 3 && pair[1].length === 3));
 const pro1 = new Uint8ClampedArray(16 * 16 * 4);
 for (let i = 0; i < 16 * 16; i += 1) pro1.set([230, 230, 230, 255], i * 4);
-applyPhotoFilter(pro1, 16, 16, 'promax1');
-assert('promax1 highlights carry the pink duotone (R dominant)', pro1[0] > pro1[1] && pro1[0] > pro1[2] && pro1[3] === 255);
+applyDuotone(pro1, 16, 16, PROMAX_PANELS[0][0], PROMAX_PANELS[0][1]);
+assert('panel 1 carries the pink highlight (R dominant)', pro1[0] > pro1[1] && pro1[0] > pro1[2] && pro1[3] === 255);
 const dimFrame = new Uint8ClampedArray(32 * 32 * 4);
 for (let i = 0; i < 32 * 32; i += 1) dimFrame.set([40, 42, 46, 255], i * 4);
 const dimAnalysis = analyzeFrameForBooth(dimFrame, 32, 32, 'macbook', null, false);
@@ -263,7 +267,7 @@ for (let i = 0; i < deA.length; i += 4) {
 blendDoubleExposurePixels(deA, deB, deOut, 16, 16, 0, 0);
 assert('double exposure stays neutral B/W and lifts dark base with bright ghost',
   deOut[0] === deOut[1] && deOut[1] === deOut[2] && deOut[0] > 120 && deOut[0] < 245);
-assert('single print mode — strip only (no lenticular/double UI exposed)',
-  !page.includes('foto-mode-lenticular') && !page.includes('foto-mode-double') && !page.includes('foto-print-modes'));
+assert('single print mode — strip only (no lenticular/double/layout toggle UI exposed)',
+  !page.includes('foto-mode-lenticular') && !page.includes('foto-mode-double') && !page.includes('foto-print-modes') && !page.includes('foto-layout-horizontal'));
 
 console.log('photoautomat ok');

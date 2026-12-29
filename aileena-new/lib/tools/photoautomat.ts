@@ -131,7 +131,7 @@ function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
-export const PHOTO_FILTERS = ['bw', 'warm', 'soft', 'highkey', 'infrared', 'y2k', 'promax1', 'promax2', 'promax3', 'promax4'] as const;
+export const PHOTO_FILTERS = ['bw', 'warm', 'soft', 'highkey', 'infrared', 'y2k', 'promax'] as const;
 export type PhotoFilterId = (typeof PHOTO_FILTERS)[number];
 
 export type DeviceKind = 'macbook' | 'phone';
@@ -335,6 +335,48 @@ export function applyFilmStill(data: Uint8ClampedArray, width: number, height: n
  * - highkey: lifted bright monochrome for dim rooms
  * - infrared: 红外摄像头 night-vision phosphor/IR camera look with subtle scanlines
  */
+export const PROMAX_PANELS = [
+  [[18, 94, 99], [255, 91, 168]], // teal → pink
+  [[90, 22, 128], [255, 212, 0]], // purple → yellow
+  [[166, 58, 30], [20, 80, 255]], // red/brown on royal blue
+  [[30, 70, 184], [159, 245, 210]], // blue on mint
+] as const;
+
+export function applyDuotone(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  shadow: readonly [number, number, number],
+  highlight: readonly [number, number, number],
+): void {
+  const [sr, sg, sb] = shadow;
+  const [hr, hg, hb] = highlight;
+  const cxp = width / 2;
+  const cyp = height / 2;
+  const maxdp = Math.hypot(cxp, cyp) || 1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+      h = (h ^ (h >>> 13)) >>> 0;
+      h = Math.imul(h, 1274126177);
+      const grain = ((h >>> 0) % 25) - 12;
+      const dist = Math.hypot(x - cxp, y - cyp) / maxdp;
+      const fall = 1 - Math.max(0, dist - 0.52) * 0.55;
+      const i = (y * width + x) * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const y0 = 0.299 * r + 0.587 * g + 0.114 * b;
+      let t = (y0 - 128) * 1.5 + 128 + grain * 0.8;
+      t = Math.max(0, Math.min(255, t * fall));
+      const u = t / 255;
+      data[i] = clampByte(Math.round(sr + (hr - sr) * u));
+      data[i + 1] = clampByte(Math.round(sg + (hg - sg) * u));
+      data[i + 2] = clampByte(Math.round(sb + (hb - sb) * u));
+    }
+  }
+}
+
 export function applyPhotoFilter(
   data: Uint8ClampedArray,
   width: number,
@@ -343,41 +385,6 @@ export function applyPhotoFilter(
 ): void {
   if (filter === 'bw') {
     applyFilmStill(data, width, height);
-    return;
-  }
-  if (filter === 'promax1' || filter === 'promax2' || filter === 'promax3' || filter === 'promax4') {
-    // PRO MAX contrast duotones: strong S-curve contrast with grain + corner falloff retained
-    const DUOTONES: Record<string, [number, number, number, number, number, number]> = {
-      promax1: [18, 94, 99, 255, 91, 168], // teal portrait on hot pink
-      promax2: [90, 22, 128, 255, 212, 0], // purple on yellow
-      promax3: [166, 58, 30, 20, 80, 255], // red/brown on royal blue
-      promax4: [30, 70, 184, 159, 245, 210], // blue on mint
-    };
-    const [sr, sg, sb, hr, hg, hb] = DUOTONES[filter];
-    const cxp = width / 2;
-    const cyp = height / 2;
-    const maxdp = Math.hypot(cxp, cyp) || 1;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
-        h = (h ^ (h >>> 13)) >>> 0;
-        h = Math.imul(h, 1274126177);
-        const grain = ((h >>> 0) % 25) - 12;
-        const dist = Math.hypot(x - cxp, y - cyp) / maxdp;
-        const fall = 1 - Math.max(0, dist - 0.52) * 0.55;
-        const i = (y * width + x) * 4;
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const y0 = 0.299 * r + 0.587 * g + 0.114 * b;
-        let t = (y0 - 128) * 1.5 + 128 + grain * 0.8;
-        t = Math.max(0, Math.min(255, t * fall));
-        const u = t / 255;
-        data[i] = clampByte(Math.round(sr + (hr - sr) * u));
-        data[i + 1] = clampByte(Math.round(sg + (hg - sg) * u));
-        data[i + 2] = clampByte(Math.round(sb + (hb - sb) * u));
-      }
-    }
     return;
   }
   if (filter === 'y2k') {
@@ -700,22 +707,24 @@ function paintMask(
   }
 }
 
-export const PROMAX_MIX = ['promax1', 'promax2', 'promax3', 'promax4'] as const;
 export function printFrame(raw: HTMLCanvasElement, filter: PhotoFilterId, cat: boolean, faces: Face[] = [], panelIndex?: number) {
-  const mix: PhotoFilterId =
-    filter.startsWith('promax') && panelIndex != null
-      ? PROMAX_MIX[((panelIndex % 4) + 4) % 4]
-      : filter;
   const frame = document.createElement('canvas');
   frame.width = raw.width;
   frame.height = raw.height;
   const ctx = frame.getContext('2d')!;
   ctx.drawImage(raw, 0, 0);
   const image = ctx.getImageData(0, 0, frame.width, frame.height);
-  if (mix === 'y2k') shapeFaces(image, faces);
-  applyPhotoFilter(image.data, frame.width, frame.height, mix);
+  if (filter === 'promax') {
+    // One mode: panel i takes the i-th contrast pair from the reference palette
+    const [shadow, highlight] = PROMAX_PANELS[((panelIndex ?? 0) % 4 + 4) % 4];
+    applyDuotone(image.data, frame.width, frame.height, shadow, highlight);
+    ctx.putImageData(image, 0, 0);
+    return frame;
+  }
+  if (filter === 'y2k') shapeFaces(image, faces);
+  applyPhotoFilter(image.data, frame.width, frame.height, filter);
   ctx.putImageData(image, 0, 0);
-  if (mix === 'y2k') paintPurikura(ctx, cat, faces);
+  if (filter === 'y2k') paintPurikura(ctx, cat, faces);
   return frame;
 }
 

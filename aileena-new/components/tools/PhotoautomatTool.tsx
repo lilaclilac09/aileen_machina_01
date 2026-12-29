@@ -826,7 +826,7 @@ export default function PhotoautomatTool() {
 
   const filterControls = (
     <div className="foto-filters" role="group" aria-label={tx.filterLabel} data-testid="foto-filters">
-      {(['auto', 'bw', 'y2k', 'promax1', 'promax2', 'promax3', 'promax4'] as const).map((id) => (
+      {(['auto', 'bw', 'y2k', 'promax'] as const).map((id) => (
         <button
           key={id}
           className={`foto-filter-${id}`}
@@ -844,15 +844,17 @@ export default function PhotoautomatTool() {
               setLocating(false);
             }
             setChoice(id);
+            const targetLayout: StripLayout = id === 'promax' ? 'horizontal' : 'vertical';
+            layoutRef.current = targetLayout;
+            setLayout(targetLayout);
             if (phase === 'print') {
-              const grade = id === 'auto' ? (catMode ? 'bw' : autoFilter) : id;
-              const sheet = renderPrints(grade);
+              const grade: PhotoFilterId = id === 'auto' ? (catMode ? 'bw' : autoFilter) : id;
+              const sheet = renderPrints(grade, targetLayout);
               stageRef.current?.updateStrip(sheet);
             }
           }}
         >
-          {((id === 'auto' && tx.filterAuto) || (id === 'bw' && tx.filterBw) || (id === 'y2k' && tx.filterY2k)
-            || ({ promax1: tx.filterPromax1, promax2: tx.filterPromax2, promax3: tx.filterPromax3, promax4: tx.filterPromax4 } as const)[id as 'promax1' | 'promax2' | 'promax3' | 'promax4'])}
+          {((id === 'auto' && tx.filterAuto) || (id === 'bw' && tx.filterBw) || (id === 'y2k' && tx.filterY2k) || (id === 'promax' && tx.filterPromax))}
         </button>
       ))}
       {phase === 'print' && (
@@ -956,30 +958,6 @@ export default function PhotoautomatTool() {
           </header>
           {editing && (
             <div className="foto-edit-controls">
-              {printFormat === 'strip' && (
-                <div className="foto-layout-modes" data-testid="foto-layout-modes" role="group" aria-label={tx.layoutLabel}>
-                  {(['vertical', 'horizontal'] as const).map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={layout === id}
-                      data-testid={`foto-layout-${id}`}
-                      className={layout === id ? 'is-active' : ''}
-                      onClick={() => {
-                        if (layoutRef.current === id) return;
-                        layoutRef.current = id;
-                        setLayout(id);
-                        if (phase === 'print') {
-                          const sheet = renderPrints(filterRef.current, id);
-                          stageRef.current?.updateStrip(sheet);
-                        }
-                      }}
-                    >
-                      {id === 'vertical' ? tx.layoutVertical : tx.layoutHorizontal}
-                    </button>
-                  ))}
-                </div>
-              )}
               {printFormat === 'strip' && filterControls}
             </div>
           )}

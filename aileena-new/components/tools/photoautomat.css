@@ -1289,20 +1289,6 @@
 }
 
 /* PRO MAX: horizontal strip layout + pro contrast filters */
-.foto-layout-modes { display: flex; gap: 6px; margin-top: 10px; }
-.foto-layout-modes button {
-  flex: 1;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid #2a262213;
-  background: #fff8;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-.foto-layout-modes button.is-active { background: #14110c; color: #f8f5ee; border-color: #14110c; }
 
 .foto-print[data-layout='horizontal'] .foto-paper {
   width: min(96%, 1120px);
