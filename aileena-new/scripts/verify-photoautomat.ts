@@ -210,7 +210,7 @@ assert('infrared filter has night-vision green channel > red channel', irPixels[
 const pro1 = new Uint8ClampedArray(16 * 16 * 4);
 for (let i = 0; i < 16 * 16; i += 1) pro1.set([230, 230, 230, 255], i * 4);
 applyPhotoFilter(pro1, 16, 16, 'promax1');
-assert('promax1 keeps green dominant in highlights', pro1[1] > pro1[0] && pro1[1] > pro1[2] && pro1[3] === 255);
+assert('promax1 highlights carry the pink duotone (R dominant)', pro1[0] > pro1[1] && pro1[0] > pro1[2] && pro1[3] === 255);
 const dimFrame = new Uint8ClampedArray(32 * 32 * 4);
 for (let i = 0; i < 32 * 32; i += 1) dimFrame.set([40, 42, 46, 255], i * 4);
 const dimAnalysis = analyzeFrameForBooth(dimFrame, 32, 32, 'macbook', null, false);
@@ -263,7 +263,7 @@ for (let i = 0; i < deA.length; i += 4) {
 blendDoubleExposurePixels(deA, deB, deOut, 16, 16, 0, 0);
 assert('double exposure stays neutral B/W and lifts dark base with bright ghost',
   deOut[0] === deOut[1] && deOut[1] === deOut[2] && deOut[0] > 120 && deOut[0] < 245);
-assert('print format switcher wires strip, lenticular, and double exposure',
-  page.includes('foto-mode-lenticular') && page.includes('foto-mode-double') && page.includes('foto-lenticular-card'));
+assert('single print mode — strip only (no lenticular/double UI exposed)',
+  !page.includes('foto-mode-lenticular') && !page.includes('foto-mode-double') && !page.includes('foto-print-modes'));
 
 console.log('photoautomat ok');
