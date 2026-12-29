@@ -519,6 +519,7 @@ curl -s http://127.0.0.1:8787/v1/chat/completions \\
         catMode: 'Cat auto',
         waitCat: 'curious cat · auto',
         catLoading: 'loading cat watch…',
+        catAutoUnavailable: 'cat watch offline · tap your own trigger',
         catMotionFallback: 'cat watch armed · waiting for movement',
         catLocked: 'cat locked · shooting!',
         catSimJump: 'cat jumps on PC',
@@ -596,7 +597,7 @@ curl -s http://127.0.0.1:8787/v1/chat/completions \\
         printStrip: 'strip',
         printOut: 'PRINT',
         jewels: {
-          title: 'Bedazzle', hint: 'Tap to place a gem. Drag to move it.', cancel: 'Cancel',
+          title: 'Bedazzle', hint: 'Tap to place a gem. Drag to move it. Double-tap a gem to remove it, or drag it off the strip.', cancel: 'Cancel',
           diamond: 'Diamond', heart: 'Heart', pearl: 'Pearl', star: 'Star', amethyst: 'Amethyst',
           size: 'Size', undo: 'Undo', clear: 'Clear', apply: 'Apply', save: 'Save PNG',
           display: 'Show on booth', local: 'Only visible to you until you reload.', reset: 'Restore sample',
@@ -1993,6 +1994,7 @@ curl -s http://127.0.0.1:8787/v1/chat/completions \\
         catMode: 'Katzenmodus',
         waitCat: 'neugierige Katze · auto',
         catLoading: 'Katzen-Sensor lädt …',
+        catAutoUnavailable: 'Katzen-Watch offline · bitte manuell auslösen',
         catMotionFallback: 'Katzen-Bewegung scharf · wartet auf Bewegung',
         catLocked: 'Katze erkannt · löst aus!',
         catSimJump: 'Katze springt auf PC',
@@ -2070,7 +2072,7 @@ curl -s http://127.0.0.1:8787/v1/chat/completions \\
         printStrip: 'Streifen',
         printOut: 'DRUCKEN',
         jewels: {
-          title: 'Verzieren', hint: 'Zum Platzieren tippen, zum Verschieben ziehen.', cancel: 'Abbrechen',
+          title: 'Verzieren', hint: 'Zum Platzieren tippen, zum Verschieben ziehen. Doppel-tippen entfernt einen Stein, oder ziehe ihn vom Streifen.', cancel: 'Abbrechen',
           diamond: 'Diamant', heart: 'Herz', pearl: 'Perle', star: 'Stern', amethyst: 'Amethyst',
           size: 'Größe', undo: 'Zurück', clear: 'Leeren', apply: 'Anwenden', save: 'PNG sichern',
           display: 'Am Automaten zeigen', local: 'Bis zum Neuladen nur für dich sichtbar.', reset: 'Beispiel anzeigen',

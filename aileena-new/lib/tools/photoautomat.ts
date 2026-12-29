@@ -336,10 +336,10 @@ export function applyFilmStill(data: Uint8ClampedArray, width: number, height: n
  * - infrared: 红外摄像头 night-vision phosphor/IR camera look with subtle scanlines
  */
 export const PROMAX_PANELS = [
-  [[18, 94, 99], [255, 91, 168]], // teal → pink
-  [[90, 22, 128], [255, 212, 0]], // purple → yellow
-  [[166, 58, 30], [20, 80, 255]], // red/brown on royal blue
-  [[30, 70, 184], [159, 245, 210]], // blue on mint
+  [[22, 108, 116], [255, 91, 168]],   // teal → pink
+  [[90, 22, 128], [255, 212, 0]],     // purple → yellow
+  [[168, 236, 240], [56, 20, 8]],     // INVERTED: pale cat on umber paper (the fixture's subject is darker than bg)
+  [[12, 42, 72], [156, 244, 206]],    // deep navy subject → mint paper (clear value gap)
 ] as const;
 
 export function applyDuotone(
@@ -354,25 +354,63 @@ export function applyDuotone(
   const cxp = width / 2;
   const cyp = height / 2;
   const maxdp = Math.hypot(cxp, cyp) || 1;
+  // Otsu's global threshold — optimal split between two luma classes.
+  const hist = new Uint32Array(256);
+  let total = 0;
+  let sumAll = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const y0 = (0.299 * r + 0.587 * g + 0.114 * b) | 0;
+    hist[y0] += 1;
+    total += 1;
+    sumAll += y0;
+  }
+  let sumBg = 0;
+  let wBg = 0;
+  let bestVariance = 0;
+  let pivot = 128;
+  for (let t = 0; t < 256; t += 1) {
+    wBg += hist[t];
+    if (wBg === 0) continue;
+    const wFg = total - wBg;
+    if (wFg === 0) break;
+    sumBg += t * hist[t];
+    const mBg = sumBg / wBg;
+    const mFg = (sumAll - sumBg) / wFg;
+    const between = wBg * wFg * (mBg - mFg) * (mBg - mFg);
+    if (between > bestVariance) { bestVariance = between; pivot = t; }
+  }
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
       h = (h ^ (h >>> 13)) >>> 0;
       h = Math.imul(h, 1274126177);
-      const grain = ((h >>> 0) % 25) - 12;
+      const grain = ((h >>> 0) % 19) - 9;
       const dist = Math.hypot(x - cxp, y - cyp) / maxdp;
-      const fall = 1 - Math.max(0, dist - 0.52) * 0.55;
+      const fall = 1 - Math.max(0, dist - 0.6) * 0.35;
       const i = (y * width + x) * 4;
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
       const y0 = 0.299 * r + 0.587 * g + 0.114 * b;
-      let t = (y0 - 128) * 1.5 + 128 + grain * 0.8;
-      t = Math.max(0, Math.min(255, t * fall));
-      const u = t / 255;
-      data[i] = clampByte(Math.round(sr + (hr - sr) * u));
-      data[i + 1] = clampByte(Math.round(sg + (hg - sg) * u));
-      data[i + 2] = clampByte(Math.round(sb + (hb - sb) * u));
+      if (y0 > pivot) {
+        // Background = flat paper wash, tiny paper grain so it never bands
+        const paperVar = grain * 1.5;
+        data[i] = clampByte(hr + paperVar);
+        data[i + 1] = clampByte(hg + paperVar);
+        data[i + 2] = clampByte(hb + paperVar);
+      } else {
+        // Subject = detail ramp pulled toward the shadow hue, edge-weighted by falloff
+        const u = 1 - y0 / pivot;
+        const a = Math.pow(Math.min(1, Math.max(0, u)), 0.75);
+        const mixToHighlight = 1 - a * 0.92;
+        const midNoise = grain * 0.7;
+        data[i] = clampByte(Math.round((sr + (hr - sr) * mixToHighlight + midNoise) * fall));
+        data[i + 1] = clampByte(Math.round((sg + (hg - sg) * mixToHighlight + midNoise) * fall));
+        data[i + 2] = clampByte(Math.round((sb + (hb - sb) * mixToHighlight + midNoise) * fall));
+      }
     }
   }
 }
