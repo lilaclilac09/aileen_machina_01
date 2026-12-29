@@ -18,6 +18,7 @@ import GlassBench from '../components/GlassBench';
 import DoorsDirectory from '../components/DoorsDirectory';
 import LandingMarquee from '../components/landing/LandingMarquee';
 import { SnapContainer, SnapSection } from '../components/SnapScroll';
+import ProteinMaxSection from '../components/ProteinMax';
 import { ScrapPhoto } from '../components/zine/ScrapPhoto';
 import { useLanguage } from '../components/LanguageProvider';
 import { t } from '../lib/translations';
@@ -477,6 +478,11 @@ export default function Home() {
               items={tx.visual.items}
             />
           </div>
+        </SnapSection>
+
+        {/* ── 05 PROTEINMAX — protein-first kitchen (empty room) ─── */}
+        <SnapSection id="proteinmax" className="order-5">
+          <ProteinMaxSection />
         </SnapSection>
 
       </SnapContainer>
