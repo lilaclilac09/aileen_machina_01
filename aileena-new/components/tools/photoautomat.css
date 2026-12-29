@@ -348,7 +348,7 @@
 
 .foto-keepsake {
   position: relative;
-  width: min(100%, 460px);
+  width: min(100%, 1160px);
   display: grid;
   place-items: center;
   flex: 1;
@@ -358,8 +358,9 @@
 
 .foto-paper {
   position: relative;
-  height: min(94cqh, 148cqw, 780px);
-  aspect-ratio: 640 / 2446;
+  width: min(100%, 1120px);
+  height: auto;
+  aspect-ratio: 2398 / 688;
   transform: none;
   box-shadow: 0 14px 34px rgba(43, 37, 33, 0.08);
 }
@@ -1290,9 +1291,15 @@
 
 /* PRO MAX: horizontal strip layout + pro contrast filters */
 
-.foto-print[data-layout='horizontal'] .foto-paper {
-  width: min(96%, 1120px);
-  height: auto;
-  aspect-ratio: 2398 / 688;
-  transform: none;
+
+
+@media print {
+  @page { size: landscape; margin: 0; }
+  body { background: #fff !important; }
+  body * { visibility: hidden; }
+  .foto-print, .foto-print * { visibility: visible; }
+  .foto-print { position: static !important; width: 100% !important; height: auto !important; padding: 0 !important; background: none !important; }
+  .foto-print-top, .foto-privacy, .foto-actions, .foto-edit-controls, .foto-filterbar { display: none !important; }
+  .foto-keepsake { width: 100% !important; display: block; }
+  .foto-paper { width: 100% !important; box-shadow: none; }
 }

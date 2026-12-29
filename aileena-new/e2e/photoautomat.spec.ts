@@ -95,7 +95,7 @@ test('tools hub lists Photoautomat; allow camera then swipe to a local strip', a
   } else {
     const sheetBox = await page.getByTestId('foto-print').locator('img.foto-sheet').boundingBox();
     expect(sheetBox).toBeTruthy();
-    expect(sheetBox!.height).toBeGreaterThan(sheetBox!.width * 1.6);
+    expect(sheetBox!.width).toBeGreaterThan(sheetBox!.height * 2.5); // horizontal strip print
   }
   await expect(page.getByTestId('foto-download')).toBeVisible();
   await page.getByTestId('foto-edit').click();

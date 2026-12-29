@@ -164,8 +164,8 @@ export default function PhotoautomatTool() {
   const [doubleUrl, setDoubleUrl] = useState<string | null>(null);
   const [frameUrls, setFrameUrls] = useState<string[]>([]);
   const [printFormat, setPrintFormat] = useState<PrintFormat>('strip');
-  const [layout, setLayout] = useState<StripLayout>('vertical');
-  const layoutRef = useRef<StripLayout>('vertical');
+  const [layout, setLayout] = useState<StripLayout>('horizontal');
+  const layoutRef = useRef<StripLayout>('horizontal');
   const [lenticularTilt, setLenticularTilt] = useState(-0.65);
   const lastDoubleRef = useRef<HTMLCanvasElement | null>(null);
   const lastLenticularRef = useRef<HTMLCanvasElement | null>(null);
@@ -844,12 +844,11 @@ export default function PhotoautomatTool() {
               setLocating(false);
             }
             setChoice(id);
-            const targetLayout: StripLayout = id === 'promax' ? 'horizontal' : 'vertical';
-            layoutRef.current = targetLayout;
-            setLayout(targetLayout);
+            layoutRef.current = 'horizontal';
+            setLayout('horizontal');
             if (phase === 'print') {
               const grade: PhotoFilterId = id === 'auto' ? (catMode ? 'bw' : autoFilter) : id;
-              const sheet = renderPrints(grade, targetLayout);
+              const sheet = renderPrints(grade, 'horizontal');
               stageRef.current?.updateStrip(sheet);
             }
           }}
@@ -1052,6 +1051,9 @@ export default function PhotoautomatTool() {
             {saveFailed ? tx.saveError : pinned ? tx.moodboardPinned : tx.sharePrivate}
           </p>
           <div className="foto-actions">
+            <button type="button" data-testid="foto-printbutton" onClick={() => window.print()}>
+              {tx.printOut}
+            </button>
             <button type="button" data-testid="foto-download" disabled={locating} onClick={() => void onDownload()}>
               <FileIcon save /> {tx.save}
             </button>
