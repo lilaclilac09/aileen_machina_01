@@ -594,6 +594,7 @@ curl -s http://127.0.0.1:8787/v1/chat/completions \\
         moodboardViewBooth: 'See on booth',
         moodboardError: 'Couldn’t confirm your post. Please try again.',
         printStrip: 'strip',
+        printOut: 'PRINT',
         jewels: {
           title: 'Bedazzle', hint: 'Tap to place a gem. Drag to move it.', cancel: 'Cancel',
           diamond: 'Diamond', heart: 'Heart', pearl: 'Pearl', star: 'Star', amethyst: 'Amethyst',
@@ -2067,6 +2068,7 @@ curl -s http://127.0.0.1:8787/v1/chat/completions \\
         moodboardViewBooth: 'An der Kabine ansehen',
         moodboardError: 'Post nicht bestätigt. Bitte erneut versuchen.',
         printStrip: 'Streifen',
+        printOut: 'DRUCKEN',
         jewels: {
           title: 'Verzieren', hint: 'Zum Platzieren tippen, zum Verschieben ziehen.', cancel: 'Abbrechen',
           diamond: 'Diamant', heart: 'Herz', pearl: 'Perle', star: 'Stern', amethyst: 'Amethyst',
