@@ -89,9 +89,19 @@ export function analogLuma(r: number, g: number, b: number): number {
   return Math.max(0, Math.min(255, (y - 128) * 1.18 + 128));
 }
 
+export type StripLayout = 'vertical' | 'horizontal';
 export type StripCell = { x: number; y: number; w: number; h: number };
 
-export function stripCells(width = STRIP_WIDTH): StripCell[] {
+export function stripCells(width = STRIP_WIDTH, layout: StripLayout = 'vertical'): StripCell[] {
+  if (layout === 'horizontal') {
+    const cell = STRIP_WIDTH - STRIP_MARGIN * 2; // stay square, side-by-side
+    return [0, 1, 2, 3].map((i) => ({
+      x: STRIP_MARGIN + i * (cell + STRIP_GAP),
+      y: STRIP_MARGIN,
+      w: cell,
+      h: cell,
+    }));
+  }
   const w = width - STRIP_MARGIN * 2;
   const h = Math.round(w * FRAME_RATIO);
   return [0, 1, 2, 3].map((i) => ({
@@ -102,9 +112,15 @@ export function stripCells(width = STRIP_WIDTH): StripCell[] {
   }));
 }
 
-export function stripSize(width = STRIP_WIDTH): { width: number; height: number } {
-  const cells = stripCells(width);
+export function stripSize(width = STRIP_WIDTH, layout: StripLayout = 'vertical'): { width: number; height: number } {
+  const cells = stripCells(width, layout);
   const last = cells[SHOT_COUNT - 1];
+  if (layout === 'horizontal') {
+    return {
+      width: last.x + last.w + STRIP_MARGIN,
+      height: last.h + STRIP_MARGIN * 2 + STRIP_FOOTER,
+    };
+  }
   return {
     width,
     height: last.y + last.h + STRIP_MARGIN + STRIP_FOOTER,
@@ -115,7 +131,7 @@ function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
-export const PHOTO_FILTERS = ['bw', 'warm', 'soft', 'highkey', 'infrared', 'y2k'] as const;
+export const PHOTO_FILTERS = ['bw', 'warm', 'soft', 'highkey', 'infrared', 'y2k', 'promax1', 'promax2', 'promax3', 'promax4'] as const;
 export type PhotoFilterId = (typeof PHOTO_FILTERS)[number];
 
 export type DeviceKind = 'macbook' | 'phone';
@@ -327,6 +343,41 @@ export function applyPhotoFilter(
 ): void {
   if (filter === 'bw') {
     applyFilmStill(data, width, height);
+    return;
+  }
+  if (filter === 'promax1' || filter === 'promax2' || filter === 'promax3' || filter === 'promax4') {
+    // PRO MAX contrast duotones: strong S-curve contrast with grain + corner falloff retained
+    const DUOTONES: Record<string, [number, number, number, number, number, number]> = {
+      promax1: [255, 47, 136, 61, 255, 110], // strawberry ↔ mint
+      promax2: [255, 233, 60, 123, 47, 247], // tiger ↔ plum
+      promax3: [43, 107, 255, 255, 64, 64], // blue ↔ chili
+      promax4: [159, 245, 210, 31, 75, 255], // mint ↔ pacific blue
+    };
+    const [sr, sg, sb, hr, hg, hb] = DUOTONES[filter];
+    const cxp = width / 2;
+    const cyp = height / 2;
+    const maxdp = Math.hypot(cxp, cyp) || 1;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+        h = (h ^ (h >>> 13)) >>> 0;
+        h = Math.imul(h, 1274126177);
+        const grain = ((h >>> 0) % 25) - 12;
+        const dist = Math.hypot(x - cxp, y - cyp) / maxdp;
+        const fall = 1 - Math.max(0, dist - 0.52) * 0.55;
+        const i = (y * width + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const y0 = 0.299 * r + 0.587 * g + 0.114 * b;
+        let t = (y0 - 128) * 1.5 + 128 + grain * 0.8;
+        t = Math.max(0, Math.min(255, t * fall));
+        const u = t / 255;
+        data[i] = clampByte(Math.round(sr + (hr - sr) * u));
+        data[i + 1] = clampByte(Math.round(sg + (hg - sg) * u));
+        data[i + 2] = clampByte(Math.round(sb + (hb - sb) * u));
+      }
+    }
     return;
   }
   if (filter === 'y2k') {
@@ -679,8 +730,8 @@ function coverDraw(
   ctx.drawImage(source, 0, 0, sw, sh, dx + (dw - tw) / 2, dy + (dh - th) / 2, tw, th);
 }
 
-export function composeSheet(frames: HTMLCanvasElement[], filter: PhotoFilterId = 'bw'): HTMLCanvasElement {
-  const { width, height } = stripSize();
+export function composeSheet(frames: HTMLCanvasElement[], filter: PhotoFilterId = 'bw', layout: StripLayout = 'vertical'): HTMLCanvasElement {
+  const { width, height } = stripSize(undefined, layout);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -695,7 +746,7 @@ export function composeSheet(frames: HTMLCanvasElement[], filter: PhotoFilterId 
     ctx.fillStyle = '#f5f4f0';
   }
   ctx.fillRect(0, 0, width, height);
-  const cells = stripCells();
+  const cells = stripCells(undefined, layout);
   frames.slice(0, SHOT_COUNT).forEach((frame, i) => {
     const cell = cells[i];
     if (!cell) return;

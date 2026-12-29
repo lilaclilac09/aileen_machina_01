@@ -65,6 +65,16 @@ assert('stacked y', a.y < b.y && b.y < c.y && c.y < d.y);
 assert('square cells match the glass', Math.abs(a.h - a.w) <= 1);
 assert('no overlap', a.y + a.h <= b.y);
 assert('strip width constant', width === STRIP_WIDTH);
+const hsize = stripSize(undefined, 'horizontal');
+const hcells = stripCells(undefined, 'horizontal');
+assert(
+  'horizontal cells sit on the strip',
+  hcells.every((c) => c.x >= 0 && c.y >= 0 && c.x + c.w <= hsize.width && c.y + c.h <= hsize.height),
+);
+assert('horizontal cells share one y', hcells.every((c) => c.y === hcells[0].y));
+assert('horizontal x increases', hcells[0].x < hcells[1].x && hcells[1].x < hcells[2].x && hcells[2].x < hcells[3].x);
+assert('horizontal cells stay square', Math.abs(hcells[0].h - hcells[0].w) <= 1);
+assert('horizontal sheet size constant', hsize.width === 2398 && hsize.height === 688);
 
 const flashes = flashTimesMs(SHOT_COUNT);
 assert('first flash follows the published wait', flashes[0] === BOOTH.firstFlashS * 1000 && BOOTH.firstFlashS >= 5 && BOOTH.firstFlashS <= 10);
@@ -188,7 +198,7 @@ assert('strip is taken by hand', stage.includes('takeStrip') && !lib.includes('S
 assert('square glass ratio', lib.includes('FRAME_RATIO = 1;'));
 
 // New feature checks: curated filters, IR camera, MacBook/Phone angle analyzer
-assert('six filters including infrared and Y2K', PHOTO_FILTERS.length === 6 && PHOTO_FILTERS.includes('infrared') && PHOTO_FILTERS.includes('y2k'));
+assert('ten filters including infrared, Y2K and the promax set', PHOTO_FILTERS.length === 10 && PHOTO_FILTERS.includes('infrared') && PHOTO_FILTERS.includes('y2k') && PHOTO_FILTERS.includes('promax1') && PHOTO_FILTERS.includes('promax4'));
 const flash = new Uint8ClampedArray([110, 110, 110, 255]);
 applyPhotoFilter(flash, 1, 1, 'y2k');
 assert('Y2K lifts midtones with lavender flash', flash[2] > flash[0] && flash[0] > flash[1] && flash[1] > 110 && flash[3] === 255);
@@ -197,6 +207,10 @@ for (let i = 0; i < 16 * 16; i += 1) irPixels.set([120, 120, 120, 255], i * 4);
 applyPhotoFilter(irPixels, 16, 16, 'infrared');
 assert('infrared filter has night-vision green channel > red channel', irPixels[1] > irPixels[0]);
 
+const pro1 = new Uint8ClampedArray(16 * 16 * 4);
+for (let i = 0; i < 16 * 16; i += 1) pro1.set([230, 230, 230, 255], i * 4);
+applyPhotoFilter(pro1, 16, 16, 'promax1');
+assert('promax1 keeps green dominant in highlights', pro1[1] > pro1[0] && pro1[1] > pro1[2] && pro1[3] === 255);
 const dimFrame = new Uint8ClampedArray(32 * 32 * 4);
 for (let i = 0; i < 32 * 32; i += 1) dimFrame.set([40, 42, 46, 255], i * 4);
 const dimAnalysis = analyzeFrameForBooth(dimFrame, 32, 32, 'macbook', null, false);

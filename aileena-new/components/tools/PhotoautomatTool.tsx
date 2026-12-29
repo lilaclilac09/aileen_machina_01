@@ -35,6 +35,7 @@ import {
   type FrameAnalysis,
   type PhotoFilterId,
   type PrintFormat,
+  type StripLayout,
 } from '../../lib/tools/photoautomat';
 import { flashTimesMs } from '../../lib/tools/photoautomatData';
 import { detectFaces, loadFaceDetector, shapeFaces, type Face } from '../../lib/tools/photoautomatFaces';
@@ -163,10 +164,12 @@ export default function PhotoautomatTool() {
   const [doubleUrl, setDoubleUrl] = useState<string | null>(null);
   const [frameUrls, setFrameUrls] = useState<string[]>([]);
   const [printFormat, setPrintFormat] = useState<PrintFormat>('strip');
+  const [layout, setLayout] = useState<StripLayout>('vertical');
+  const layoutRef = useRef<StripLayout>('vertical');
   const [lenticularTilt, setLenticularTilt] = useState(-0.65);
   const lastDoubleRef = useRef<HTMLCanvasElement | null>(null);
   const lastLenticularRef = useRef<HTMLCanvasElement | null>(null);
-  const [choice, setChoice] = useState<'auto' | 'bw' | 'y2k'>('auto');
+  const [choice, setChoice] = useState<'auto' | PhotoFilterId>('auto');
   const [autoFilter, setAutoFilter] = useState<PhotoFilterId>('bw');
   const [catAuto, setCatAuto] = useState(true);
   const [device, setDevice] = useState<DeviceKind>('macbook');
@@ -190,7 +193,7 @@ export default function PhotoautomatTool() {
   const [saveFailed, setSaveFailed] = useState(false);
   const [pins, setPins] = useState<string[]>([]);
   const printDialog = useRef<HTMLDialogElement>(null);
-  const printKey = `${printFormat}:${filter}`;
+  const printKey = `${printFormat}:${filter}:${layout}`;
   const pinned = pins.includes(printKey);
   const lastSheetRef = useRef<HTMLCanvasElement | null>(null);
   const printDesign = useRef<Design | null>(null);
@@ -441,9 +444,10 @@ export default function PhotoautomatTool() {
     await openCamera();
   }
 
-  const renderPrints = useCallback((grade: PhotoFilterId) => {
+  const renderPrints = useCallback((grade: PhotoFilterId, nextLayout?: StripLayout) => {
+    const useLayout = nextLayout ?? layoutRef.current;
     const frames = framesRef.current.map(({ raw, faces }) => printFrame(raw, grade, lastWasCatRef.current, faces));
-    const design = { paper: composeSheet(frames, grade), gems: printDesign.current?.gems ?? [] };
+    const design = { paper: composeSheet(frames, grade, useLayout), gems: printDesign.current?.gems ?? [] };
     printDesign.current = design;
     const sheet = decorate(design);
     lastSheetRef.current = sheet;
@@ -822,7 +826,7 @@ export default function PhotoautomatTool() {
 
   const filterControls = (
     <div className="foto-filters" role="group" aria-label={tx.filterLabel} data-testid="foto-filters">
-      {(['auto', 'bw', 'y2k'] as const).map((id) => (
+      {(['auto', 'bw', 'y2k', 'promax1', 'promax2', 'promax3', 'promax4'] as const).map((id) => (
         <button
           key={id}
           className={`foto-filter-${id}`}
@@ -847,7 +851,8 @@ export default function PhotoautomatTool() {
             }
           }}
         >
-          {id === 'auto' ? tx.filterAuto : id === 'bw' ? tx.filterBw : tx.filterY2k}
+          {((id === 'auto' && tx.filterAuto) || (id === 'bw' && tx.filterBw) || (id === 'y2k' && tx.filterY2k)
+            || ({ promax1: tx.filterPromax1, promax2: tx.filterPromax2, promax3: tx.filterPromax3, promax4: tx.filterPromax4 } as const)[id as 'promax1' | 'promax2' | 'promax3' | 'promax4'])}
         </button>
       ))}
       {phase === 'print' && (
@@ -938,7 +943,7 @@ export default function PhotoautomatTool() {
         />
       ) : null}
       {onStreet ? null : phase === 'print' && sheetUrl ? (
-        <dialog ref={printDialog} className="foto-print" data-testid="foto-print" data-print-format={printFormat}
+        <dialog ref={printDialog} className="foto-print" data-testid="foto-print" data-print-format={printFormat} data-layout={layout}
           aria-label="Photoautomat" onCancel={(event) => { event.preventDefault(); setEditing(false); }}>
           <header className="foto-print-top">
             <button type="button" data-testid="foto-again" onClick={() => { clearSession(); stageRef.current?.reset(); setPhase('idle'); }}>
@@ -988,6 +993,30 @@ export default function PhotoautomatTool() {
                 {tx.printDouble}
               </button>
             </div>
+              {printFormat === 'strip' && (
+                <div className="foto-layout-modes" data-testid="foto-layout-modes" role="group" aria-label={tx.layoutLabel}>
+                  {(['vertical', 'horizontal'] as const).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={layout === id}
+                      data-testid={`foto-layout-${id}`}
+                      className={layout === id ? 'is-active' : ''}
+                      onClick={() => {
+                        if (layoutRef.current === id) return;
+                        layoutRef.current = id;
+                        setLayout(id);
+                        if (phase === 'print') {
+                          const sheet = renderPrints(filterRef.current, id);
+                          stageRef.current?.updateStrip(sheet);
+                        }
+                      }}
+                    >
+                      {id === 'vertical' ? tx.layoutVertical : tx.layoutHorizontal}
+                    </button>
+                  ))}
+                </div>
+              )}
               {printFormat === 'strip' && filterControls}
             </div>
           )}
