@@ -1317,14 +1317,15 @@
 .foto-print-copies { display: none; }
 
 @media print {
-  @page { size: landscape; margin: 0; }
+  @page { size: A4; margin: 6mm; }
   body { background: #fff !important; }
   body * { visibility: hidden; }
   .foto-print, .foto-print * { visibility: visible; }
-  .foto-print { position: static !important; width: 100% !important; height: auto !important; padding: 0 !important; background: none !important; }
+  .foto-print { position: static !important; display: block !important; width: 100% !important; height: auto !important; padding: 0 !important; background: none !important; }
   .foto-print-top, .foto-privacy, .foto-actions, .foto-edit-controls, .foto-filterbar { display: none !important; }
-  .foto-keepsake { width: 100% !important; display: block; }
+  .foto-keepsake { width: 100% !important; display: block !important; container-type: inline-size !important; height: auto !important; }
   .foto-paper { display: none !important; box-shadow: none; }
-  .foto-print-copies { display: grid !important; gap: 2mm; padding: 2mm; width: 100%; }
-  .foto-print-copies img { width: 100% !important; box-shadow: none; }
+  .foto-double-sheet { width: min(320px, 80cqw) !important; }
+  .foto-print-copies { display: grid !important; gap: 2mm; padding: 2mm; width: 100% !important; height: auto !important; }
+  .foto-print-copies img { width: 100% !important; box-shadow: none; break-inside: avoid; }
 }
