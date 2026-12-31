@@ -367,10 +367,7 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
   }> = [
     { x: X0 + 0.16, y: 1.08, z: Z1 + 0.0025, turn: -0.06, facing: 'front', width: 0.064 },
     { x: X0 + 0.27, y: 1.12, z: Z1 + 0.0028, turn: 0.04, facing: 'front', width: 0.064 },
-    { x: SLOT_X + 0.14, y: 1.14, z: Z1 + 0.0025, turn: 0.05, facing: 'front', width: 0.064 },
-    { x: SLOT_X + 0.25, y: 1.02, z: Z1 + 0.0028, turn: -0.05, facing: 'front', width: 0.064 },
     { x: X0 + 0.21, y: 0.72, z: Z1 + 0.0025, turn: 0.03, facing: 'front', width: 0.062 },
-    { x: SLOT_X + 0.18, y: 0.68, z: Z1 + 0.0025, turn: -0.04, facing: 'front', width: 0.062 },
     { x: X1 + 0.0025, y: 1.46, z: 0.16, turn: -0.04, facing: 'right', width: 0.072 },
     { x: X1 + 0.0025, y: 1.42, z: -0.04, turn: 0.05, facing: 'right', width: 0.072 },
   ];
@@ -504,12 +501,13 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
     Z1 + 0.036,
   );
 
-  // Delivery slot.
-  const slotH = stripH + 0.04;
-  slab(0.1, slotH + 0.04, 0.016, SLOT_X, SLOT_Y, Z1 + 0.008, chrome, null);
-  add(new THREE.PlaneGeometry(0.066, slotH), dark, SLOT_X, SLOT_Y, Z1 + 0.0165);
-  slab(0.078, 0.022, 0.014, SLOT_X, SLOT_Y - slotH / 2 + 0.004, Z1 + 0.024, chrome, null);
-  decal(paintPlate(), 0.085, SLOT_X - 0.115, SLOT_Y + 0.01, Z1 + 0.001, 'front', { roughness: 0.35 });
+  // Delivery slot — near-square window; vertical and horizontal strips both come out of it.
+  const slotW = 0.30;
+  const slotH = 0.28;
+  slab(slotW + 0.055, slotH + 0.055, 0.016, SLOT_X, SLOT_Y, Z1 + 0.008, chrome, null);
+  add(new THREE.PlaneGeometry(slotW, slotH), dark, SLOT_X, SLOT_Y, Z1 + 0.0165);
+  slab(slotW + 0.045, 0.024, 0.014, SLOT_X, SLOT_Y - slotH / 2 - 0.008, Z1 + 0.024, chrome, null);
+  decal(paintPlate(), 0.085, SLOT_X - 0.245, SLOT_Y + 0.06, Z1 + 0.001, 'front', { roughness: 0.35 });
   add(
     new THREE.SphereGeometry(0.006, 12, 8),
     keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 2.4, 0.5) })),
@@ -1482,6 +1480,11 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
       if (!stripTexture) return;
       stripTexture.image = sheet;
       stripTexture.needsUpdate = true;
+      const isPortrait = sheet.height >= sheet.width;
+      const targetW = isPortrait ? Math.min(BOOTH.stripWidthM, 0.10) : 0.26;
+      const ratio = sheet.height / sheet.width;
+      const targetH = targetW * ratio;
+      strip.scale.set(targetW / BOOTH.stripWidthM, targetH / stripH, 1);
       wake();
     },
     setMoodboardStrips,
