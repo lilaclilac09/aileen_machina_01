@@ -50,6 +50,8 @@ test('Photoautomat full flow — enter → allow → promax → swipe → print'
 
   await page.waitForSelector('[data-testid="foto-print"][open]', { timeout: 90_000 });
   await expect(page.getByTestId('foto-print')).toHaveAttribute('data-layout', 'horizontal');
-  await page.waitForTimeout(2500);
+  await page.waitForTimeout(1500);
+  await page.getByTestId('foto-copies-2').click();
+  await page.waitForTimeout(400);
   await page.screenshot({ path: '/Users/aileen/.hermes/cache/scratch/booth-print-check.png', fullPage: true });
 });
