@@ -161,6 +161,7 @@ export default function PhotoautomatTool() {
   const [live, setLive] = useState(false);
   const [graded, setGraded] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
+  const [copies, setCopies] = useState<1 | 2 | 4>(1);
   const [doubleUrl, setDoubleUrl] = useState<string | null>(null);
   const [frameUrls, setFrameUrls] = useState<string[]>([]);
   const [printFormat, setPrintFormat] = useState<PrintFormat>('strip');
@@ -1042,17 +1043,38 @@ export default function PhotoautomatTool() {
               alt=""
             />
           ) : (
+            <>
+            <div className="foto-print-copies" aria-hidden="true" style={{ gridTemplateColumns: copies === 1 ? '1fr' : 'repeat(2, 1fr)' }}>
+              {Array.from({ length: copies }, (_, i) => (
+                <img key={i} src={sheetUrl} alt="" />
+              ))}
+            </div>
             <div className="foto-paper">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="foto-sheet" src={sheetUrl} alt={tx.printStrip} />
               <Ribbon />
             </div>
+            </>
           )}
           </div>
           <p className="foto-privacy" role="status">
             {saveFailed ? tx.saveError : pinned ? tx.moodboardPinned : tx.sharePrivate}
           </p>
           <div className="foto-actions">
+            <div className="foto-copies" role="group" aria-label={tx.printCopies}>
+              {([1, 2, 4] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className="foto-copy-pill"
+                  data-testid={`foto-copies-${n}`}
+                  aria-pressed={copies === n}
+                  onClick={() => setCopies(n)}
+                >
+                  ×{n}
+                </button>
+              ))}
+            </div>
             <button type="button" data-testid="foto-printbutton" onClick={() => window.print()}>
               {tx.printOut}
             </button>
