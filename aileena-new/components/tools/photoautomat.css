@@ -38,10 +38,11 @@
 
 .foto-glass {
   position: absolute;
-  left: 32.3%;
-  top: 27.2%;
-  width: 35.4%;
-  height: 25.3%;
+  left: 28.9%;
+  top: 24.4%;
+  aspect-ratio: 1 / 1;
+  width: 42.4%;
+  height: auto;
   overflow: hidden;
   z-index: 2;
 }
@@ -360,7 +361,7 @@
   position: relative;
   width: min(100%, 1120px);
   height: auto;
-  aspect-ratio: 2398 / 688;
+  aspect-ratio: 2446 / 688;
   transform: none;
   box-shadow: 0 14px 34px rgba(43, 37, 33, 0.08);
 }

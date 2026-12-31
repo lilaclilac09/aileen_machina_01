@@ -4,7 +4,7 @@ import { shapeFaces, type Face } from './photoautomatFaces';
 export const SHOT_COUNT = 4;
 export const STRIP_WIDTH = 640;
 export const STRIP_MARGIN = 32;
-export const STRIP_GAP = 10;
+export const STRIP_GAP = 26;
 export const STRIP_FOOTER = 48;
 /** Square, matching the booth glass. h / w. */
 export const FRAME_RATIO = 1;
@@ -629,12 +629,12 @@ export function simulationFrame(
   paintSimulationPixels(image.data, width, height, shot, sway);
   if (filter) applyPhotoFilter(image.data, width, height, filter);
   ctx.putImageData(image, 0, 0);
-  if (filter === 'y2k') paintPurikura(ctx, false);
+  if (filter === 'y2k') paintPurikura(ctx, [], false);
   return canvas;
 }
 
 /** Keep the border on the paper and fit each mask to its sitter. */
-export function paintPurikura(ctx: CanvasRenderingContext2D, cat: boolean, faces: Face[] = []) {
+export function paintPurikura(ctx: CanvasRenderingContext2D, faces: Face[] = [], catAccent = false) {
   const { width, height } = ctx.canvas;
   ctx.save();
   ctx.scale(width / 500, height / 500);
@@ -673,24 +673,28 @@ export function paintPurikura(ctx: CanvasRenderingContext2D, cat: boolean, faces
   jewel(109, 456, 20, true);
   jewel(443, 76, 24, true);
 
-  if (cat) {
-    ctx.translate(250, 211);
-    ctx.scale(0.78, 0.78);
+  // CAT AUTO: the human in front of the camera is a person, not a cat.
+  // Never repaint them as a cat — cat mode is expressed as a small corner
+  // corner emblem only. Humans keep their normal per-face purikura accents.
+  if (catAccent) {
+    ctx.save();
+    ctx.translate(446, 62);
+    ctx.scale(0.22, 0.22);
     paintMask(ctx, jewel, true);
-    jewel(0, 0, 17, true);
-  } else {
-    const unit = 500 / width;
-    for (const face of faces) {
-      const scale = face.eyeSpan * unit / 120;
-      ctx.save();
-      ctx.translate(face.x * unit, face.y * unit);
-      ctx.rotate(face.angle);
-      ctx.scale(scale, scale);
-      ctx.translate(0, 56);
-      paintMask(ctx, jewel, false);
-      ctx.restore();
-      jewel(face.noseX * unit, face.noseY * unit, 15 * scale, true);
-    }
+    ctx.restore();
+    jewel(446, 116, 9, true);
+  }
+  const unit = 500 / width;
+  for (const face of faces) {
+    const scale = face.eyeSpan * unit / 120;
+    ctx.save();
+    ctx.translate(face.x * unit, face.y * unit);
+    ctx.rotate(face.angle);
+    ctx.scale(scale, scale);
+    ctx.translate(0, 56);
+    paintMask(ctx, jewel, false);
+    ctx.restore();
+    jewel(face.noseX * unit, face.noseY * unit, 15 * scale, true);
   }
   ctx.restore();
 }
@@ -762,7 +766,7 @@ export function printFrame(raw: HTMLCanvasElement, filter: PhotoFilterId, cat: b
   if (filter === 'y2k') shapeFaces(image, faces);
   applyPhotoFilter(image.data, frame.width, frame.height, filter);
   ctx.putImageData(image, 0, 0);
-  if (filter === 'y2k') paintPurikura(ctx, cat, faces);
+  if (filter === 'y2k') paintPurikura(ctx, faces, cat);
   return frame;
 }
 
