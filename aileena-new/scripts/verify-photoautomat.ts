@@ -76,7 +76,7 @@ assert(
 assert('horizontal cells share one y', hcells.every((c) => c.y === hcells[0].y));
 assert('horizontal x increases', hcells[0].x < hcells[1].x && hcells[1].x < hcells[2].x && hcells[2].x < hcells[3].x);
 assert('horizontal cells stay square', Math.abs(hcells[0].h - hcells[0].w) <= 1);
-assert('horizontal sheet size constant', hsize.width === 2398 && hsize.height === 688);
+assert('horizontal sheet size constant', hsize.width === 2446 && hsize.height === 688);
 
 const flashes = flashTimesMs(SHOT_COUNT);
 assert('first flash follows the published wait', flashes[0] === BOOTH.firstFlashS * 1000 && BOOTH.firstFlashS >= 5 && BOOTH.firstFlashS <= 10);

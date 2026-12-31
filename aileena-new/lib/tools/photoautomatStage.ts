@@ -338,10 +338,10 @@ export function mountBoothStage(host: HTMLElement, options: BoothStageOptions): 
   );
   const stripRatio = samples[0].height / samples[0].width;
   const stripH = BOOTH.stripWidthM * stripRatio;
-  const caseW = 0.64;
-  const caseH = 0.38;
-  const caseX = X0 + 0.06 + caseW / 2;
-  const caseY = 1.52;
+  const caseW = 0.76;
+  const caseH = 0.56;
+  const caseX = X0 + 0.05 + caseW / 2;
+  const caseY = 1.5;
   slab(caseW + 0.04, caseH + 0.04, 0.03, caseX, caseY, Z1 + 0.015, enamel, null);
   let posterTexture: THREE.CanvasTexture = texture(paintPoster(samples), true);
   const posterMaterial = keep(new THREE.MeshStandardMaterial({ map: posterTexture, roughness: 0.7 }));

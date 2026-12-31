@@ -119,7 +119,7 @@ function VibrateSign() {
 }
 
 type BoothSample = { design: Design; url: string };
-type Shot = { raw: HTMLCanvasElement; faces?: Face[] };
+type Shot = { raw: HTMLCanvasElement; faces?: Face[]; catIn?: boolean };
 
 async function locateSitters(shots: Shot[]) {
   if (shots.every(shot => shot.faces)) return;
@@ -364,7 +364,7 @@ export default function PhotoautomatTool() {
             if (activeFilter === 'bw') applyFilmStill(image.data, side, side);
             else applyPhotoFilter(image.data, side, side, activeFilter);
             output.putImageData(image, 0, 0);
-            if (activeFilter === 'y2k') paintPurikura(output, catModeRef.current, faces);
+            if (activeFilter === 'y2k') paintPurikura(output, faces, catModeRef.current);
             if (!gradedOnce.current) {
               gradedOnce.current = true;
               setGraded(true);
@@ -447,7 +447,7 @@ export default function PhotoautomatTool() {
 
   const renderPrints = useCallback((grade: PhotoFilterId, nextLayout?: StripLayout) => {
     const useLayout = nextLayout ?? layoutRef.current;
-    const frames = framesRef.current.map(({ raw, faces }, index) => printFrame(raw, grade, lastWasCatRef.current, faces, index));
+    const frames = framesRef.current.map(({ raw, faces, catIn }, index) => printFrame(raw, grade, catIn ?? lastWasCatRef.current, faces, index));
     const design = { paper: composeSheet(frames, grade, useLayout), gems: printDesign.current?.gems ?? [] };
     printDesign.current = design;
     const sheet = decorate(design);
@@ -494,7 +494,7 @@ export default function PhotoautomatTool() {
             ? simulationFrame(n, 0, 720, null)
             : captureFrame(video!);
         const skipFaces = mode === 'simulate' || catModeRef.current || catSimRef.current;
-        framesRef.current.push({ raw: frame, faces: skipFaces ? [] : undefined });
+        framesRef.current.push({ raw: frame, faces: skipFaces ? [] : undefined, catIn: catModeRef.current });
         if (mode === 'simulate') showFrame(printFrame(frame, activeFilter, false));
         setShots(n + 1);
         setPhase('armed');
