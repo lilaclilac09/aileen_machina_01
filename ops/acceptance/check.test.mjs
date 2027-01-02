@@ -49,6 +49,31 @@ test('fenced closers do not include fence markers in field values', () => {
   }
 });
 
+test('closing an evidence fence excludes PR footer prose from the verdict', () => {
+  const footer = '\n\n---\n\nLink to Devin session.\nRequested by the owner.';
+  for (const fence of ['```', '~~~', '````']) {
+    const body = `${fence}txt\n${text}\n${fence}${footer}`;
+    assert.deepEqual(check(body, []).filter(row => !row.pass), []);
+    for (const missing of [body.replace('safe to merge: no\n', ''), body.replace('safe to merge: no', 'safe to merge:')]) {
+      assert.equal(result(missing, 'closer:safe to merge'), false);
+      assert.equal(result(missing, 'safe-to-merge'), false);
+    }
+  }
+});
+
+test('only the matching closing fence ends a fenced evidence field', () => {
+  const fence = '````';
+  for (const marker of ['```', '~~~~', '````txt']) {
+    const body = `${fence}txt\n${text}\n${marker}\nExtra text inside the verdict.\n${fence}`;
+    assert.equal(result(body, 'safe-to-merge'), false);
+  }
+});
+
+test('a command fence inside a heading keeps the surrounding field open', () => {
+  const body = '## verification\n```sh\nnode --test\n```\nOutput captured.';
+  assert.equal(sections(body).verification, 'node --test\nOutput captured.');
+});
+
 test('checked-only manual QA is substantive while unchecked or empty items are not', () => {
   for (const content of ['- [x] affected route opened', '- [X] specific user flow tested'])
     assert.equal(result(text.replace('none; command-line only', content), 'closer:manual qa'), true);
